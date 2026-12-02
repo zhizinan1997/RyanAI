@@ -93,10 +93,13 @@ class Calculator:
             if cached_usage.prompt_tokens:
                 usage.prompt_tokens = cached_usage.prompt_tokens
             else:
-                for message in [MessageItem.model_validate(message) for message in messages]:
+                for raw_message in messages:
+                    if isinstance(raw_message, dict) and not raw_message.get('content'):
+                        continue
+                    message = MessageItem.model_validate(raw_message)
                     if isinstance(message.content, str):
                         usage.prompt_tokens += len(encoder.encode(message.content or ''))
-                    if isinstance(message.content, list):
+                    elif isinstance(message.content, list):
                         for item in message.content:
                             item: MessageContent
                             if item.type == 'text':

@@ -110,4 +110,4 @@ class MessageItem(BaseModel):
     model_config = ConfigDict(extra='allow')
 
     role: str
-    content: Union[str, list[MessageContent]] = Field(default='')
+    content: Optional[Union[str, list[MessageContent]]] = Field(default='')
