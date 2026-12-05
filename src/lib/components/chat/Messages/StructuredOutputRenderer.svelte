@@ -232,6 +232,8 @@
 		{/if}
 	{:else}
 		{@const detailToken = displayItem.token}
+		{@const isReasoning = detailToken.attributes?.type === 'reasoning'}
+		{@const hasDetailContent = Boolean(isReasoning ? detailToken.text?.trim() : detailToken.text)}
 		{#if detailToken.attributes?.type === 'tool_calls'}
 			<ToolCallDisplay
 				id={`${id}-${displayItem.id}-tool-call`}
@@ -246,11 +248,14 @@
 				className="w-full space-y-2"
 				buttonClassName={detailButtonClassName}
 			/>
-		{:else if detailToken.text?.length > 0}
+		{:else}
 			<Collapsible
 				title={getDetailTitle(detailToken)}
-				open={$settings?.expandDetails ?? false}
+				open={!isReasoning && hasDetailContent && ($settings?.expandDetails ?? false)}
+				disabled={!hasDetailContent ||
+					(isReasoning && !done && detailToken.attributes.done !== 'true')}
 				attributes={getDetailAttributes(detailToken)}
+				reasoningPreview={detailToken.preview}
 				messageDone={done}
 				className="w-full space-y-2"
 				buttonClassName={detailButtonClassName}
@@ -273,16 +278,6 @@
 					</div>
 				</div>
 			</Collapsible>
-		{:else}
-			<Collapsible
-				title={getDetailTitle(detailToken)}
-				open={false}
-				disabled={true}
-				attributes={getDetailAttributes(detailToken)}
-				messageDone={done}
-				className="w-full space-y-2"
-				buttonClassName={detailButtonClassName}
-			/>
 		{/if}
 	{/if}
 {/each}

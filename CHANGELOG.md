@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.5.1] - 2026-12-05
+
+### Added
+
+- 模型提供实时思考摘要时，对话会在固定的一行显示最新的完整要点。等待摘要时显示「正在思考…」，思考结束后自动收起，可展开回看完整摘要。
+
+### Changed
+
+- 优化首页与对话输入框的渐变、发送反馈和主题配色。回复光标随正文出现，运行状态扫光和回复占位使用合成动画，历史回复头像停止旋转。
+- 输入框和回复区遵循系统的减少动态效果偏好，强制颜色模式下保留清晰的输入框边框和生成提示。
+
+### Fixed
+
+- 修复首页发送首条消息时脉冲丢失，以及空输出项提前触发流式回复动效的问题。
+- 计算消息积分用量时跳过空内容，避免空消息导致计算失败。
+
 ## [0.13.5] - 2026-11-25
 
 ### Added

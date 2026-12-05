@@ -260,54 +260,73 @@ select {
 	}
 }
 
-@keyframes shimmer {
-	0% {
-		background-position: 200% 0;
-	}
-	100% {
-		background-position: -200% 0;
-	}
-}
-
 .shimmer {
-	background: linear-gradient(
-		100deg,
-		#6b7280 15%,
-		#4285f4 42%,
-		#9b72cb 52%,
-		#d96570 62%,
-		#6b7280 85%
-	);
-	background-size: 240% 100%;
-	background-clip: text;
-	-webkit-background-clip: text;
-	-webkit-text-fill-color: transparent;
-	animation: shimmer 2.1s linear infinite;
-	color: #6b7280;
+	color: var(--color-base-700);
 }
 
-.dark .shimmer {
-	background: linear-gradient(
-		100deg,
-		#9ca3af 15%,
-		#60a5fa 42%,
-		#b794f4 52%,
-		#f0808a 62%,
-		#9ca3af 85%
-	);
-	background-size: 240% 100%;
-	background-clip: text;
-	-webkit-background-clip: text;
-	-webkit-text-fill-color: transparent;
-	animation: shimmer 2.1s linear infinite;
-	color: #9ca3af;
+:where(.dark) .shimmer {
+	color: var(--color-base-300);
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.shimmer,
-	.dark .shimmer {
-		animation: none;
-		background-position: 50% 0;
+:where(html.high-contrast) .shimmer {
+	color: var(--color-base-800);
+}
+
+:where(html.high-contrast.dark) .shimmer {
+	color: var(--color-base-100);
+}
+
+@media (forced-colors: active) {
+	.shimmer {
+		color: CanvasText;
+		-webkit-text-fill-color: currentColor;
+	}
+}
+
+@keyframes status-shimmer {
+	from {
+		transform: translateX(-50%);
+	}
+	to {
+		transform: translateX(50%);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+	@supports (backdrop-filter: brightness(1)) and (background-clip: text) {
+		:where(html:not(.high-contrast)) .shimmer {
+			--shimmer-blue: #4285f4;
+			--shimmer-purple: #9b72cb;
+			--shimmer-pink: #d96570;
+			position: relative;
+			clip-path: inset(0);
+			background-image: linear-gradient(
+				100deg,
+				color-mix(in oklab, currentColor 65%, var(--shimmer-blue)),
+				color-mix(in oklab, currentColor 65%, var(--shimmer-purple)),
+				color-mix(in oklab, currentColor 65%, var(--shimmer-pink))
+			);
+			background-clip: text;
+			-webkit-text-fill-color: transparent;
+		}
+
+		:where(html.dark:not(.high-contrast)) .shimmer {
+			--shimmer-blue: #60a5fa;
+			--shimmer-purple: #b794f4;
+			--shimmer-pink: #f0808a;
+		}
+
+		/* Move the highlight in the compositor while the text gradient stays fixed. */
+		:where(html:not(.high-contrast)) .shimmer::after {
+			content: '';
+			position: absolute;
+			inset: 0 auto 0 0;
+			width: 200%;
+			pointer-events: none;
+			backdrop-filter: brightness(1.256) contrast(1.06);
+			mask-image: linear-gradient(110deg, transparent 43%, #000 50%, transparent 57%);
+			animation: status-shimmer 2.1s linear infinite;
+		}
 	}
 }
 
@@ -1158,16 +1177,6 @@ html.high-contrast.dark
 /* Autocompletion ghost text is 2.65:1 in light; the dark canvas already passes. */
 html.high-contrast:not(.dark) .ai-autocompletion::after {
 	color: var(--color-base-700);
-}
-
-/* The shimmer text is 2.10:1 in light; render it as flat text instead. */
-html.high-contrast:not(.dark) .shimmer {
-	color: var(--color-base-800);
-	-webkit-text-fill-color: var(--color-base-800);
-}
-
-html.high-contrast:not(.dark) .shimmer::after {
-	display: none;
 }
 
 /* Shared by file previews and the attachment modal. */

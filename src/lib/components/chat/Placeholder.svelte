@@ -52,6 +52,7 @@
 
 	export let history;
 	export let chatId = '';
+	export let sendPulseId: string | null = null;
 	export let onNewFolderChat: () => void = () => {};
 	export let folderTabActions: import('svelte').Snippet | undefined = undefined;
 
@@ -63,7 +64,7 @@
 	export let placeholder = '';
 	export let selectedMachineId: Pick<Writable<string | null>, 'subscribe' | 'set'>;
 	export let machineSkills: Writable<any[]>;
-	export let messageInput = null;
+	export let messageInput: MessageInput | undefined = undefined;
 
 	export let selectedToolIds = [];
 	export let selectedSkillIds = [];
@@ -157,6 +158,7 @@
 {#snippet composer(defaultPlaceholder = '')}
 	<MessageInput
 		homeMode={!$selectedFolder}
+		{sendPulseId}
 		{selectedMachineId}
 		{machineSelectionEnabled}
 		{disabled}
@@ -427,14 +429,12 @@
 		color: inherit;
 	}
 
-	/* Home page input: elevated card above the Gemini ambient glow */
-	.placeholder-root :global(#message-input-container) {
-		background-color: rgba(255, 255, 255, 0.92);
-		box-shadow: 0 10px 30px -6px rgba(15, 23, 42, 0.1);
-	}
-
-	:global(.dark) .placeholder-root :global(#message-input-container) {
-		background-color: rgba(30, 30, 34, 0.92);
-		box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.42);
+	@media (forced-colors: active) {
+		.gemini-greeting,
+		:global(html.high-contrast) .gemini-greeting {
+			background: none;
+			color: CanvasText;
+			-webkit-text-fill-color: CanvasText;
+		}
 	}
 </style>

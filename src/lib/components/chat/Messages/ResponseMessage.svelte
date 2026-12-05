@@ -67,7 +67,12 @@
 	import StatusHistory from './ResponseMessage/StatusHistory.svelte';
 	import FullHeightIframe from '$lib/components/common/FullHeightIframe.svelte';
 	import OutputEditView from './OutputEditView.svelte';
-	import { getOutputText, replaceOutputMessageText, type OutputItem } from './structuredOutput';
+	import {
+		getOutputText,
+		hasOutputActivity,
+		replaceOutputMessageText,
+		type OutputItem
+	} from './structuredOutput';
 	import type { AIErrorPayload } from '$lib/utils/chatError';
 	import { getChatContext } from '$lib/components/chat/context';
 
@@ -86,6 +91,7 @@
 		role: string;
 		statusHistory?: {
 			done: boolean;
+			hidden?: boolean;
 			action: string;
 			description: string;
 			urls?: string[];
@@ -93,6 +99,7 @@
 		}[];
 		status?: {
 			done: boolean;
+			hidden?: boolean;
 			action: string;
 			description: string;
 			urls?: string[];
@@ -330,14 +337,26 @@
 	$: responseTimestamp = message?.meta?.response_ended_at ?? message?.timestamp;
 
 	$: parentMessage = history.messages[message?.parentId];
-	$: statusEntries = message?.statusHistory ?? [...(message?.status ? [message?.status] : [])];
+	$: statusEntries = message.statusHistory ?? (message.status ? [message.status] : []);
 	$: hasVisibleStatus =
 		(model?.info?.meta?.capabilities?.status_updates ?? true) &&
 		statusEntries.length > 0 &&
 		!(statusEntries.at(-1)?.hidden ?? false);
-	$: visibleResponseContent =
-		getOutputText(message.output) || removeAllDetails(message.content ?? '');
-	$: hasResponseContent = Boolean((message.content ?? '').trim() || message.output?.length);
+	$: outputText = getOutputText(message.output);
+	$: visibleResponseContent = outputText || removeAllDetails(message.content ?? '');
+	$: hasResponseContent = Boolean(
+		(message.output?.length ? outputText : visibleResponseContent).trim()
+	);
+	$: isGenerating = message.done === false && !message.error && !compacting;
+	$: visibleFiles =
+		message.files?.filter((file) => ['image', 'video', 'file'].includes(file.type)) ?? [];
+	$: showWaitingSkeleton =
+		isGenerating &&
+		!hasResponseContent &&
+		!hasVisibleStatus &&
+		visibleFiles.length === 0 &&
+		!message.code_executions?.length &&
+		(message.output?.length ? !hasOutputActivity(message.output) : !message.content?.trim());
 
 	let edit = false;
 	let editButtonElement: HTMLButtonElement;
@@ -860,10 +879,7 @@
 		<div class={`shrink-0 ltr:mr-2 rtl:ml-2 hidden @lg:flex mt-0.5 `}>
 			<div
 				class="gemini-avatar-wrap relative flex size-7 items-center justify-center"
-				class:is-active={!compacting &&
-					!message.done &&
-					!message.error &&
-					!($settings?.highContrastMode ?? false)}
+				class:is-active={isGenerating && !($settings?.highContrastMode ?? false)}
 			>
 				<div class="gemini-avatar-halo" aria-hidden="true"></div>
 				<ProfileImage
@@ -908,15 +924,15 @@
 				<div class="chat-{message.role} w-full min-w-full">
 					<div>
 						{#if model?.info?.meta?.capabilities?.status_updates ?? true}
-							<StatusHistory statusHistory={message?.statusHistory} />
+							<StatusHistory statusHistory={statusEntries} />
 						{/if}
 
-						{#if message?.files && message.files?.filter( (f) => ['image', 'video', 'file'].includes(f.type) ).length > 0}
+						{#if visibleFiles.length > 0}
 							<div
 								class="my-1 w-full flex overflow-x-auto gap-2 flex-wrap"
 								dir={$settings?.chatDirection ?? 'auto'}
 							>
-								{#each message.files.filter( (f) => ['image', 'video', 'file'].includes(f.type) ) as file}
+								{#each visibleFiles as file}
 									<div>
 										{#if file.type === 'image' || (file?.content_type ?? '').startsWith('image/')}
 											<Image src={file.url} alt={file.name || $i18n.t('Generated Image')} />
@@ -1134,24 +1150,18 @@
 								/>
 							{/if}
 
-							{#if !compacting && !message.done && !message.error}
-								{#if !hasResponseContent && !hasVisibleStatus}
-									<div
-										class="my-2 space-y-2 max-w-md"
-										aria-busy="true"
-										aria-label={$i18n.t('Generating...')}
-									>
+								{#if showWaitingSkeleton}
+									<div class="my-2 space-y-2 max-w-md" aria-hidden="true">
 										<div class="gemini-skeleton-bar w-full"></div>
-										<div class="gemini-skeleton-bar w-5/6" style="animation-delay: 140ms;"></div>
-										<div class="gemini-skeleton-bar w-3/5" style="animation-delay: 280ms;"></div>
+										<div class="gemini-skeleton-bar w-5/6" style:--sweep-delay="140ms"></div>
+										<div class="gemini-skeleton-bar w-3/5" style:--sweep-delay="280ms"></div>
 									</div>
-								{:else if hasResponseContent}
-									<div class="text-[0.90625rem] leading-relaxed">
+								{:else if isGenerating && hasResponseContent}
+									<div class="text-[0.90625rem] leading-relaxed" aria-hidden="true">
 										<span
 											class="gemini-stream-cursor inline-block w-[0.25rem] h-3.5 rounded-xs ml-0.5 align-text-bottom"
 										></span>
 									</div>
-								{/if}
 							{/if}
 
 							{#if message?.error}
@@ -2036,7 +2046,6 @@
 		z-index: 0;
 		pointer-events: none;
 		background: conic-gradient(
-			from var(--gemini-angle),
 			#4285f4 0deg,
 			#9b72cb 110deg,
 			#d96570 215deg,
@@ -2046,38 +2055,60 @@
 		filter: blur(7px) saturate(1.2);
 		opacity: 0;
 		transition: opacity 400ms ease;
-		animation: gemini-spin 3s linear infinite;
 	}
 
 	.gemini-avatar-wrap.is-active .gemini-avatar-halo {
 		opacity: 0.72;
+		animation: gemini-avatar-spin 3s linear infinite;
+	}
+
+	@keyframes gemini-avatar-spin {
+		to {
+			transform: rotate(1turn);
+		}
 	}
 
 	.gemini-skeleton-bar {
+		position: relative;
 		height: 0.6875rem;
+		overflow: hidden;
 		border-radius: 9999px;
+		background-color: rgba(148, 163, 184, 0.14);
+	}
+
+	.gemini-skeleton-bar::before {
+		content: '';
+		position: absolute;
+		inset: 0;
 		background: linear-gradient(
 			90deg,
-			rgba(148, 163, 184, 0.14) 0%,
+			transparent 0%,
 			rgba(66, 133, 244, 0.34) 30%,
 			rgba(155, 114, 203, 0.32) 50%,
 			rgba(217, 101, 112, 0.26) 68%,
-			rgba(148, 163, 184, 0.14) 100%
+			transparent 100%
 		);
-		background-size: 250% 100%;
-		animation: shimmer 1.8s ease-in-out infinite;
+		animation: gemini-skeleton-sweep 1.8s ease-in-out var(--sweep-delay, 0s) infinite backwards;
 	}
 
-	:global(.dark) .gemini-skeleton-bar {
+	:global(.dark) .gemini-skeleton-bar::before {
 		background: linear-gradient(
 			90deg,
-			rgba(148, 163, 184, 0.12) 0%,
+			transparent 0%,
 			rgba(96, 165, 250, 0.36) 30%,
 			rgba(183, 148, 244, 0.34) 50%,
 			rgba(240, 128, 138, 0.28) 68%,
-			rgba(148, 163, 184, 0.12) 100%
+			transparent 100%
 		);
-		background-size: 250% 100%;
+	}
+
+	@keyframes gemini-skeleton-sweep {
+		from {
+			transform: translateX(-100%);
+		}
+		to {
+			transform: translateX(100%);
+		}
 	}
 
 	.gemini-stream-cursor {
@@ -2086,10 +2117,27 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.gemini-avatar-halo,
-		.gemini-skeleton-bar,
+		.gemini-avatar-wrap.is-active .gemini-avatar-halo,
+		.gemini-skeleton-bar::before,
 		.gemini-stream-cursor {
 			animation: none;
+		}
+	}
+
+	@media (forced-colors: active) {
+		.gemini-avatar-wrap.is-active .gemini-avatar-halo,
+		.gemini-skeleton-bar::before {
+			display: none;
+			animation: none;
+		}
+
+		.gemini-skeleton-bar {
+			border: 1px solid CanvasText;
+		}
+
+		.gemini-stream-cursor {
+			animation: none;
+			border-inline-start: 3px solid CanvasText;
 		}
 	}
 

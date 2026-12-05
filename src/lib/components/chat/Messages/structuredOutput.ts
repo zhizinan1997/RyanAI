@@ -38,6 +38,7 @@ export type OutputItem = {
 export type OutputDetailToken = {
 	summary: string;
 	text: string;
+	preview?: string;
 	view?: AgentView | null;
 	attributes: {
 		type: string;
@@ -108,7 +109,7 @@ type ResponseStreamEvent = {
 	[key: string]: unknown;
 };
 
-const GROUPABLE_OUTPUT_TYPES = new Set([
+const DETAIL_OUTPUT_TYPES = new Set([
 	'reasoning',
 	'function_call',
 	'open_webui:code_interpreter',
@@ -123,15 +124,12 @@ const OPENAI_TOOL_NAMES: Record<string, string> = {
 	computer_call: 'Computer Use'
 };
 
+function getPartText(part: OutputContentPart): string {
+	return String(part?.text ?? '');
+}
+
 function getTextFromParts(parts: OutputContentPart[] = []): string {
-	return parts
-		.map((part) => {
-			if (part?.text === undefined || part?.text === null) {
-				return '';
-			}
-			return typeof part.text === 'string' ? part.text : String(part.text);
-		})
-		.join('');
+	return parts.map(getPartText).join('');
 }
 
 function stringifyAttribute(value: unknown): string {
@@ -156,9 +154,33 @@ function getMessageText(item: OutputItem): string {
 	return getTextFromParts(item.content ?? []);
 }
 
-function getReasoningText(item: OutputItem): string {
-	const summary = Array.isArray(item.summary) && item.summary.length ? item.summary : null;
-	return getTextFromParts(summary ?? item.content ?? []);
+function getReasoningSummaryParts(item: OutputItem): OutputContentPart[] {
+	if (Array.isArray(item.summary)) return item.summary;
+	return typeof item.summary === 'string' ? [{ type: 'summary_text', text: item.summary }] : [];
+}
+
+function getLatestReasoningPoint(parts: OutputContentPart[]): string {
+	for (let index = parts.length - 1; index >= 0; index -= 1) {
+		const part = parts[index];
+		if (typeof part?.text !== 'string') continue;
+
+		const text = part.text
+			.replace(/^[\t ]*(?:[-*+#>]+|\d+[.)])[\t ]+/gm, '')
+			.replace(/(\*\*|__)(.+?)\1/g, '$2');
+		let start = 0;
+		let point = '';
+		for (const boundary of text.matchAll(/[。！？!?；;]+|\.(?=\s|$)|\r?\n+/g)) {
+			const end = (boundary.index ?? start) + boundary[0].length;
+			const sentence = text.slice(start, end).trim();
+			if (sentence.length > boundary[0].trim().length) point = sentence;
+			start = end;
+		}
+		if (part.status === 'completed' || index < parts.length - 1) {
+			point = text.slice(start).trim() || point;
+		}
+		if (point) return point;
+	}
+	return '';
 }
 
 export function getToolResultText(item?: OutputItem): string {
@@ -281,15 +303,24 @@ export function buildToolCallToken(
 
 function buildReasoningToken(item: OutputItem, isLastItem: boolean) {
 	const duration = item.duration ?? '';
-	const isDone = isDoneStatus(item.status) || item.duration !== undefined || !isLastItem;
-	const text = getReasoningText(item)
-		.split('\n')
-		.map((line) => (line.startsWith('>') ? line : `> ${line}`))
-		.join('\n');
+	const isDone = isDoneStatus(item.status) || item.duration != null || !isLastItem;
+	const summaryParts = getReasoningSummaryParts(item);
+	const summary = summaryParts
+		.map(getPartText)
+		.filter((part) => part.trim())
+		.join('\n\n');
+	const content = (summary || getTextFromParts(item.content)).trim();
+	const text = content
+		? content
+				.split('\n')
+				.map((line) => (line.startsWith('>') ? line : `> ${line}`))
+				.join('\n')
+		: '';
 
 	return {
 		summary: isDone ? `Thought for ${duration || 0} seconds` : 'Thinking...',
 		text,
+		preview: isDone ? '' : getLatestReasoningPoint(summaryParts),
 		attributes: {
 			type: 'reasoning',
 			done: isDone ? 'true' : 'false',
@@ -393,6 +424,15 @@ export function isHiddenToolCall(item: OutputItem): boolean {
 	);
 }
 
+export function hasOutputActivity(output: OutputItem[]): boolean {
+	return output.some(
+		(item) =>
+			item &&
+			((DETAIL_OUTPUT_TYPES.has(item.type ?? '') && !isHiddenToolCall(item)) ||
+				(item.type === 'image_generation_call' && typeof item.result === 'string' && !!item.result))
+	);
+}
+
 export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDisplayItem[] {
 	const displayItems: OutputDisplayItem[] = [];
 	const currentDetailTokens: OutputDetailToken[] = [];
@@ -478,9 +518,16 @@ export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDispla
 			return;
 		}
 
-		if (item.type && GROUPABLE_OUTPUT_TYPES.has(item.type)) {
+		if (item.type && DETAIL_OUTPUT_TYPES.has(item.type)) {
 			const token = buildDetailToken(item, index === output.length - 1, toolOutputByCallId);
-			if (token) {
+			if (token?.attributes.type === 'reasoning') {
+				flushDetails();
+				displayItems.push({
+					type: 'detail_single',
+					id: `reasoning-${item.id ?? index}`,
+					token
+				});
+			} else if (token) {
 				currentDetailTokens.push(token);
 			}
 			return;
@@ -547,6 +594,12 @@ export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDispla
 	});
 
 	return displayItems;
+}
+
+export function hasOutputText(output: OutputItem[]): boolean {
+	return output.some(
+		(item) => item?.type === 'message' && item.content?.some((part) => getPartText(part).trim())
+	);
 }
 
 export function getOutputText(output?: OutputItem[] | null): string {
@@ -618,6 +671,44 @@ function findOutputItemIndex(output: OutputItem[], item: OutputItem): number {
 	);
 }
 
+function mergeReasoningSnapshot(item: OutputItem, previous?: OutputItem): OutputItem {
+	if (item.type !== 'reasoning' || previous?.type !== 'reasoning') return item;
+	return {
+		...item,
+		duration: item.duration ?? previous.duration,
+		summary: getReasoningSummaryParts(item).some((part) => getPartText(part).trim())
+			? item.summary
+			: previous.summary
+	};
+}
+
+function applyReasoningSummaryEvent(item: OutputItem, event: ResponseStreamEvent) {
+	const eventType = event.type ?? '';
+	const parts = [...getReasoningSummaryParts(item)];
+	const index =
+		event.summary_index ??
+		(eventType === 'response.reasoning_summary_part.added'
+			? parts.length
+			: eventType === 'response.reasoning_summary_part.done'
+				? Math.max(parts.length - 1, 0)
+				: 0);
+	if (!Number.isInteger(index) || index < 0) return;
+	const part = ensurePart(parts, index, { type: 'summary_text', text: '' });
+
+	if (eventType.endsWith('.delta')) {
+		part.text = appendDelta(part.text, event.delta);
+	} else {
+		const text = event.part?.text ?? event.text;
+		parts[index] = {
+			...part,
+			...event.part,
+			text: typeof text === 'string' && text.trim() ? text : part.text,
+			...(eventType.endsWith('.done') ? { status: 'completed' } : {})
+		};
+	}
+	item.summary = parts;
+}
+
 function responseEventUpdatesOutputItem(eventType: string): boolean {
 	return (
 		eventType === 'response.content_part.added' ||
@@ -644,7 +735,7 @@ export function applyResponseStreamEvent(
 		for (const item of event.response.output) {
 			const index = findOutputItemIndex(nextOutput, item);
 			if (index >= 0) {
-				nextOutput[index] = item;
+				nextOutput[index] = mergeReasoningSnapshot(item, nextOutput[index]);
 			} else {
 				nextOutput.push(item);
 			}
@@ -666,7 +757,7 @@ export function applyResponseStreamEvent(
 		const item = { ...event.item };
 		const existingIndex = findOutputItemIndex(nextOutput, item);
 		if (existingIndex >= 0) {
-			nextOutput[existingIndex] = item;
+			nextOutput[existingIndex] = mergeReasoningSnapshot(item, nextOutput[existingIndex]);
 		} else if (outputIndex < nextOutput.length) {
 			nextOutput.splice(outputIndex, 0, item);
 		} else {
@@ -680,11 +771,12 @@ export function applyResponseStreamEvent(
 			return output;
 		}
 		const item = { ...event.item };
+		if (item.type === 'reasoning') item.status ??= 'completed';
 		const existingIndex = findOutputItemIndex(nextOutput, item);
 		if (existingIndex >= 0) {
-			nextOutput[existingIndex] = item;
+			nextOutput[existingIndex] = mergeReasoningSnapshot(item, nextOutput[existingIndex]);
 		} else if (outputIndex < nextOutput.length) {
-			nextOutput[outputIndex] = item;
+			nextOutput[outputIndex] = mergeReasoningSnapshot(item, nextOutput[outputIndex]);
 		} else {
 			nextOutput.push(item);
 		}
@@ -716,13 +808,13 @@ export function applyResponseStreamEvent(
 		return nextOutput;
 	}
 
-	if (eventType === 'response.reasoning_summary_part.added') {
-		if (!event.part) {
-			return nextOutput;
-		}
-		item.summary = Array.isArray(item.summary) ? [...item.summary] : [];
-		const summaryIndex = event.summary_index ?? item.summary.length;
-		setPart(item.summary, summaryIndex, { ...event.part }, { type: 'summary_text', text: '' });
+	if (
+		eventType === 'response.reasoning_summary_part.added' ||
+		eventType === 'response.reasoning_summary_part.done' ||
+		eventType === 'response.reasoning_summary_text.delta' ||
+		eventType === 'response.reasoning_summary_text.done'
+	) {
+		applyReasoningSummaryEvent(item, event);
 		return nextOutput;
 	}
 
@@ -730,14 +822,6 @@ export function applyResponseStreamEvent(
 		const deltaType = eventType.split('.')[1];
 		if (deltaType === 'function_call_arguments') {
 			item.arguments = appendDelta(item.arguments ?? '', event.delta);
-			return nextOutput;
-		}
-
-		if (deltaType === 'reasoning_summary_text') {
-			const summaryIndex = event.summary_index ?? 0;
-			item.summary = Array.isArray(item.summary) ? [...item.summary] : [];
-			const part = ensurePart(item.summary, summaryIndex, { type: 'summary_text', text: '' });
-			part.text = appendDelta(part.text ?? '', event.delta);
 			return nextOutput;
 		}
 

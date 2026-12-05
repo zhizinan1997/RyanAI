@@ -26,8 +26,9 @@
 		'w-fit py-1 text-[0.9375rem] text-base-500 hover:text-base-700 dark:hover:text-base-300 transition';
 
 	export let id = '';
-	export let title = null;
-	export let attributes = null;
+	export let title: string | null = null;
+	export let attributes: { type?: string; done?: string; duration?: string | number } | null = null;
+	export let reasoningPreview: string | undefined = undefined;
 	export let chevronClassName = 'size-3';
 	export let chevronStrokeWidth = '2.75';
 
@@ -39,6 +40,12 @@
 	export let hide = false;
 
 	export let onChange: Function = () => {};
+
+	$: active = Boolean(attributes?.done && attributes.done !== 'true' && !messageDone);
+	$: durationSeconds = Number(attributes?.duration ?? NaN);
+	$: showReasoningPreview =
+		active && attributes?.type === 'reasoning' && reasoningPreview !== undefined;
+	$: if (showReasoningPreview) open = false;
 
 	const toggleOpen = () => {
 		if (disabled) {
@@ -57,37 +64,35 @@
 		<button
 			type="button"
 			class="{buttonClassName} block text-start disabled:cursor-default"
+			class:max-w-full={showReasoningPreview}
 			aria-expanded={open}
 			{disabled}
 			on:click={toggleOpen}
 		>
-			<div
-				class=" w-full flex items-center justify-between gap-2 {attributes?.done &&
-				attributes?.done !== 'true' &&
-				!messageDone
-					? 'shimmer'
-					: ''}
-			"
-			>
-				{#if attributes?.done && attributes?.done !== 'true' && !messageDone}
-					<div>
+			<div class="w-full flex items-center justify-between gap-2" class:shimmer={active}>
+				{#if active}
+					<div class="motion-reduce:[&_svg]:animate-none!" class:shrink-0={showReasoningPreview}>
 						<Spinner className="size-4" />
 					</div>
 				{/if}
 
-				<div class="">
+				<div class:min-w-0={showReasoningPreview}>
 					{#if attributes?.type === 'reasoning'}
-						{#if (attributes?.done === 'true' || messageDone) && attributes?.duration}
-							{#if attributes.duration < 1}
+						{#if showReasoningPreview}
+							<span class="block truncate" dir="auto" aria-live="polite" aria-atomic="true">
+								{reasoningPreview || $i18n.t('Thinking...')}
+							</span>
+						{:else if (attributes?.done === 'true' || messageDone) && attributes?.duration !== '' && Number.isFinite(durationSeconds)}
+							{#if durationSeconds < 1}
 								{$i18n.t('Thought for less than a second')}
-							{:else if attributes.duration < 60}
+							{:else if durationSeconds < 60}
 								{$i18n.t('Thought for {{DURATION}} seconds', {
-									DURATION: attributes.duration
+									DURATION: durationSeconds
 								})}
 							{:else}
 								{$i18n.t('Thought for {{DURATION}}', {
 									DURATION: dayjs
-										.duration(attributes.duration, 'seconds')
+										.duration(durationSeconds, 'seconds')
 										.locale($i18n.language)
 										.humanize()
 								})}

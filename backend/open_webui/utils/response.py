@@ -523,6 +523,92 @@ def deep_merge(target, source):
         return source
 
 
+def _has_reasoning_summary(summary) -> bool:
+    if isinstance(summary, str):
+        return bool(summary.strip())
+    return isinstance(summary, list) and any(
+        isinstance(part, dict) and isinstance(text := part.get('text'), str) and text.strip() for part in summary
+    )
+
+
+def _find_reasoning_item_index(output: list, item_id: str | None, output_index: int) -> int | None:
+    if 0 <= output_index < len(output) and output[output_index].get('type') == 'reasoning':
+        indexed_item = output[output_index]
+        if not item_id or indexed_item.get('id') == item_id:
+            return output_index
+        fallback = output_index if not indexed_item.get('id') else None
+    else:
+        fallback = None
+    if item_id:
+        return next(
+            (i for i, item in enumerate(output) if item.get('type') == 'reasoning' and item.get('id') == item_id),
+            fallback,
+        )
+    return fallback
+
+
+def _merge_reasoning_snapshot(item: dict, previous: dict) -> dict:
+    preserved = {}
+    summary = previous.get('summary')
+    if _has_reasoning_summary(summary) and not _has_reasoning_summary(item.get('summary')):
+        preserved['summary'] = summary
+    if 'duration' not in item and 'duration' in previous:
+        preserved['duration'] = previous['duration']
+    return {**item, **preserved} if preserved else item
+
+
+def _update_reasoning_summary(data: dict, current_output: list) -> tuple[list, dict | None]:
+    event_type = data['type']
+    is_part = event_type.startswith('response.reasoning_summary_part.')
+    is_done = event_type.endswith('.done')
+    is_delta = event_type.endswith('.delta')
+    part = data.get('part') if is_part else None
+    text = part.get('text') if isinstance(part, dict) else data.get('delta' if is_delta else 'text')
+    if (is_part and not isinstance(part, dict)) or (not is_part and not isinstance(text, str)):
+        return current_output, None
+
+    item_id = data.get('item_id')
+    output_index = data.get('output_index', max(len(current_output) - 1, 0))
+    if not isinstance(output_index, int) or output_index < 0:
+        return current_output, None
+    existing_index = _find_reasoning_item_index(current_output, item_id, output_index)
+    if existing_index is None:
+        item = {'id': item_id, 'type': 'reasoning', 'status': 'in_progress'}
+    else:
+        item = current_output[existing_index].copy()
+
+    summary = item.get('summary')
+    if isinstance(summary, str):
+        summary = [{'type': 'summary_text', 'text': summary}]
+    else:
+        summary = list(summary) if isinstance(summary, list) else []
+    expected_index = max(len(summary) - int(is_done), 0) if is_part else 0
+    summary_index = data.get('summary_index', expected_index)
+    if not isinstance(summary_index, int) or summary_index < 0:
+        return current_output, None
+    while len(summary) <= summary_index:
+        summary.append({'type': 'summary_text', 'text': ''})
+
+    previous_part = summary[summary_index] or {'type': 'summary_text'}
+    previous_text = previous_part.get('text', '')
+    if is_delta:
+        text = deep_merge(previous_text, text)
+    elif not isinstance(text, str) or not text.strip():
+        text = previous_text
+    updated_part = {**previous_part, **(part or {}), 'text': text}
+    if is_done:
+        updated_part['status'] = 'completed'
+    summary[summary_index] = updated_part
+    item['summary'] = summary
+
+    new_output = list(current_output)
+    if existing_index is None:
+        new_output.insert(output_index, item)
+    else:
+        new_output[existing_index] = item
+    return new_output, {} if is_done else None
+
+
 def handle_responses_streaming_event(
     data: dict,
     current_output: list,
@@ -596,23 +682,13 @@ def handle_responses_streaming_event(
             return new_output, None
         return current_output, None
 
-    elif event_type == 'response.reasoning_summary_part.added':
-        part = data.get('part', {})
-        output_index = data.get('output_index', len(current_output) - 1)
-
-        if current_output and 0 <= output_index < len(current_output):
-            new_output = list(current_output)
-            item = new_output[output_index].copy()
-            new_output[output_index] = item
-
-            if 'summary' not in item:
-                item['summary'] = []
-            else:
-                item['summary'] = list(item['summary'])
-
-            item['summary'].append(part)
-            return new_output, None
-        return current_output, None
+    elif event_type in (
+        'response.reasoning_summary_part.added',
+        'response.reasoning_summary_part.done',
+        'response.reasoning_summary_text.delta',
+        'response.reasoning_summary_text.done',
+    ):
+        return _update_reasoning_summary(data, current_output)
 
     elif event_type.startswith('response.') and event_type.endswith('.delta'):
         # Generic Delta Handling
@@ -658,7 +734,7 @@ def handle_responses_streaming_event(
                         # "reasoning_text" -> Skipped (should use reasoning item)
                         if delta_type in ['text', 'output_text']:
                             key = 'text'
-                        elif delta_type in ['reasoning_text', 'reasoning_summary_text']:
+                        elif delta_type == 'reasoning_text':
                             # Skip reasoning updates for message items
                             return new_output, None
                         else:
@@ -686,28 +762,9 @@ def handle_responses_streaming_event(
                         part[key] = deep_merge(current_val, delta)
 
                     elif item_type == 'reasoning':
-                        # Reasoning items: "reasoning_text"/"reasoning_summary_text" -> "text"
+                        # Reasoning items: "reasoning_text" -> "text"
                         # "text"/"output_text" -> Skipped (should use message item)
-                        if delta_type == 'reasoning_summary_text':
-                            # Summary updates -> item['summary']
-                            key = 'text'
-                            summary_index = data.get('summary_index', 0)
-                            if 'summary' not in item:
-                                item['summary'] = []
-                            else:
-                                item['summary'] = list(item['summary'])
-                            summary_list = item['summary']
-
-                            while len(summary_list) <= summary_index:
-                                summary_list.append({'type': 'summary_text', 'text': ''})
-
-                            part = summary_list[summary_index].copy()
-                            summary_list[summary_index] = part
-
-                            target_val = part.get(key, '')
-                            part[key] = deep_merge(target_val, delta)
-
-                        elif delta_type == 'reasoning_text':
+                        if delta_type == 'reasoning_text':
                             # Reasoning body updates -> item['content']
                             key = 'text'
                             content_index = data.get('content_index', 0)
@@ -755,6 +812,13 @@ def handle_responses_streaming_event(
         output_index = data.get('output_index', len(current_output) - 1)
 
         new_output = list(current_output)
+        if item and item.get('type') == 'reasoning':
+            existing_index = _find_reasoning_item_index(current_output, item.get('id'), output_index)
+            if existing_index is not None:
+                output_index = existing_index
+                item = _merge_reasoning_snapshot(item, current_output[existing_index])
+            if item.get('status') in (None, 'in_progress'):
+                item = {**item, 'status': 'completed'}
         if item and 0 <= output_index < len(current_output):
             new_output[output_index] = item
         elif item:
@@ -788,23 +852,6 @@ def handle_responses_streaming_event(
                             return new_output, {}
                 return current_output, None
 
-            elif type_name == 'reasoning_summary_part':
-                part = data.get('part')
-                output_index = data.get('output_index', len(current_output) - 1)
-
-                if part and current_output and 0 <= output_index < len(current_output):
-                    new_output = list(current_output)
-                    item = new_output[output_index].copy()
-                    new_output[output_index] = item
-
-                    if 'summary' in item:
-                        item['summary'] = list(item['summary'])
-                        summary_index = data.get('summary_index', len(item['summary']) - 1)
-                        if 0 <= summary_index < len(item['summary']):
-                            item['summary'][summary_index] = part
-                            return new_output, {}
-                return current_output, None
-
             # 2. Generic Field Done (text.done, audio.done)
             if type_name not in ['completed', 'failed']:
                 output_index = data.get('output_index', len(current_output) - 1)
@@ -816,7 +863,6 @@ def handle_responses_streaming_event(
                             'text',
                             'output_text',
                             'reasoning_text',
-                            'reasoning_summary_text',
                         ]
                         else type_name
                     )
@@ -855,14 +901,28 @@ def handle_responses_streaming_event(
         response_data = data.get('response', {})
         final_output = response_data.get('output')
 
-        # Some providers send an empty output on response.completed despite having streamed items
-        new_output = final_output if final_output else current_output
+        # Some providers omit streamed summaries or send an empty output at completion.
+        new_output = list(final_output or current_output)
+        if final_output:
+            matched_reasoning = set()
+            for output_index, item in enumerate(final_output):
+                if item.get('type') != 'reasoning':
+                    continue
+                existing_index = _find_reasoning_item_index(current_output, item.get('id'), output_index)
+                if existing_index is not None:
+                    matched_reasoning.add(existing_index)
+                    new_output[output_index] = _merge_reasoning_snapshot(item, current_output[existing_index])
+            for output_index, item in enumerate(current_output):
+                if (
+                    output_index not in matched_reasoning
+                    and item.get('type') == 'reasoning'
+                    and _has_reasoning_summary(item.get('summary'))
+                ):
+                    new_output.insert(output_index, item)
 
-        # Ensure reasoning items are marked as completed in the final output
-        if new_output:
-            for item in new_output:
-                if item.get('type') == 'reasoning' and item.get('status') != 'completed':
-                    item['status'] = 'completed'
+        for output_index, item in enumerate(new_output):
+            if item.get('type') == 'reasoning' and item.get('status') != 'completed':
+                new_output[output_index] = {**item, 'status': 'completed'}
 
         return new_output, {
             'usage': response_data.get('usage'),

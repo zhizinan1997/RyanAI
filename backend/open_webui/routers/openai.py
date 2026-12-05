@@ -1261,7 +1261,14 @@ def _normalize_stored_item(item: dict) -> dict:
         return item
     if item_type == 'function_call':
         item = {**item, **get_provider_function(item)}
-    return {k: v for k, v in item.items() if k in allowed}
+    normalized = {k: v for k, v in item.items() if k in allowed}
+    if item_type == 'reasoning' and isinstance(summary := normalized.get('summary'), list):
+        # Individual summary parts also carry completion state for the chat UI.
+        normalized['summary'] = [
+            {key: value for key, value in part.items() if key != 'status'} if isinstance(part, dict) else part
+            for part in summary
+        ]
+    return normalized
 
 
 def convert_to_responses_payload(payload: dict) -> dict:

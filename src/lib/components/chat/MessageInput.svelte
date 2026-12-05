@@ -70,7 +70,8 @@
 		getUserPosition,
 		getUserTimezone,
 		getWeekday,
-		isRasterImageContentType
+		isRasterImageContentType,
+		removeAllDetails
 	} from '$lib/utils';
 	import { uploadFile } from '$lib/apis/files';
 	import { filesystemFile, getCwd, templatesApi, uploadNewFileToMachine } from '$lib/apis/machines';
@@ -130,6 +131,7 @@
 	import { goto } from '$app/navigation';
 	import InputModal from '../common/InputModal.svelte';
 	import Skeleton from './Messages/Skeleton.svelte';
+	import { hasOutputText, type OutputItem } from './Messages/structuredOutput';
 	import Expand from '../icons/Expand.svelte';
 	import QueuedMessageItem from './MessageInput/QueuedMessageItem.svelte';
 	import TaskList from './Messages/ResponseMessage/TaskList.svelte';
@@ -179,6 +181,7 @@
 	export let contextCompactionEnabled = false;
 	export let embedded = false;
 	export let homeMode = false;
+	export let sendPulseId: string | null = null;
 	export let autofocus = true;
 	// Recorded audio goes to the host when given (note chats), otherwise it is attached to the message.
 	export let onRecordedAudio: ((file: File) => unknown) | null = null;
@@ -221,37 +224,38 @@
 			(history.currentId && history.messages[history.currentId]?.done != true) ||
 			generating);
 
-	$: currentHistoryMessage = history?.currentId ? history?.messages?.[history.currentId] : null;
-	$: currentAssistantHasContent = Boolean(
-		currentHistoryMessage?.role === 'assistant' &&
-		((currentHistoryMessage.content ?? '').trim() ||
-			(Array.isArray(currentHistoryMessage.output) && currentHistoryMessage.output.length > 0))
-	);
-	$: geminiState = isActive ? (currentAssistantHasContent ? 'streaming' : 'thinking') : 'idle';
+	type ComposerReply = {
+		role?: string;
+		done?: boolean;
+		error?: unknown;
+		content?: unknown;
+		output?: OutputItem[];
+	};
 
-	let sendPulseFiring = false;
-	let sendPulseTimer: ReturnType<typeof setTimeout> | null = null;
-	const triggerSendPulse = () => {
-		if ($settings?.highContrastMode ?? false) return;
-		sendPulseFiring = false;
-		if (sendPulseTimer) clearTimeout(sendPulseTimer);
-		requestAnimationFrame(() => {
-			sendPulseFiring = true;
-			sendPulseTimer = setTimeout(() => {
-				sendPulseFiring = false;
-				sendPulseTimer = null;
-			}, 780);
-		});
-	};
-	const submitPrompt = () => {
-		if (prompt !== '' || files.length > 0) {
-			triggerSendPulse();
+	const getReplyPhase = (currentHistory: typeof history, merging: boolean) => {
+		const currentReply = currentHistory.messages[currentHistory.currentId];
+		if (currentReply?.role !== 'assistant') return 'thinking';
+		if (merging) return currentReply.merged?.content?.trim() ? 'streaming' : 'thinking';
+
+		const replyIds = currentHistory.messages[currentReply.parentId]?.childrenIds ?? [
+			currentHistory.currentId
+		];
+		// Task IDs can outlive the reply while the server finishes its cleanup.
+		let phase: 'idle' | 'thinking' = 'idle';
+		for (const id of replyIds) {
+			const reply: ComposerReply | undefined = currentHistory.messages[id];
+			if (reply?.role !== 'assistant' || reply.done !== false || reply.error) continue;
+			const hasText =
+				Array.isArray(reply.output) && reply.output.length > 0
+					? hasOutputText(reply.output)
+					: typeof reply.content === 'string' && Boolean(removeAllDetails(reply.content));
+			if (hasText) return 'streaming';
+			phase = 'thinking';
 		}
-		dispatch('submit', prompt);
+		return phase;
 	};
-	onDestroy(() => {
-		if (sendPulseTimer) clearTimeout(sendPulseTimer);
-	});
+	$: geminiState = isActive ? getReplyPhase(history, generating) : 'idle';
+
 	const isActiveStore = writable(false);
 	$: isActiveStore.set(isActive);
 	$: canCompact = !!history?.currentId;
@@ -686,7 +690,7 @@
 	const createSkillHandler = async () => {
 		prompt = '/skills:create';
 		await tick();
-		submitPrompt();
+		dispatch('submit', prompt);
 	};
 
 	const insertTextAtCursor = async (text: string) => {
@@ -2154,7 +2158,7 @@
 									focus({ preventScroll: true });
 
 									if ($settings?.speechAutoSend ?? false) {
-										submitPrompt();
+										dispatch('submit', prompt);
 									}
 								}}
 							/>
@@ -2179,9 +2183,7 @@
 					</div>
 					<form
 						class="w-full flex flex-col gap-1.5 {recording || audioRecording ? 'hidden' : ''}"
-						on:submit|preventDefault={() => {
-							submitPrompt();
-						}}
+						on:submit|preventDefault={() => dispatch('submit', prompt)}
 					>
 						<button
 							id={inputId === 'chat-input'
@@ -2277,23 +2279,23 @@
 						>
 							<div class="gemini-aura" aria-hidden="true"></div>
 							<div class="gemini-ring" aria-hidden="true"></div>
-							<div
-								class="gemini-send-pulse"
-								class:firing={sendPulseFiring}
-								aria-hidden="true"
-							></div>
+							{#if sendPulseId}
+								{#key sendPulseId}
+									<div class="gemini-send-pulse" aria-hidden="true"></div>
+								{/key}
+							{/if}
 							<div
 								id={inputId === 'chat-input' ? 'message-input-container' : `${inputId}-wrapper`}
 								data-composer-id={inputId}
 								inert={disabled && !isActive}
 								class="gemini-card flex-1 flex flex-col relative w-full shadow-[0_6px_24px_-4px_rgba(0,0,0,0.1)] rounded-3xl border {$temporary
-									? 'border-dashed border-gray-300/70 dark:border-gray-700/70'
-									: ' border-gray-200/60 dark:border-gray-800/40'} {($settings?.highContrastMode ??
+									? 'border-dashed border-base-300/70 dark:border-base-700/70'
+									: 'border-base-200/60 dark:border-base-800/40'} {($settings?.highContrastMode ??
 								false)
 									? 'focus-within:outline focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-blue-500 [&_.ProseMirror:focus-visible]:outline-none!'
 									: ''} {disabled && !isActive
 									? 'opacity-60'
-									: ''} transition px-0.5 bg-white/90 dark:bg-[oklch(0.24_0_0)]/92 backdrop-blur-md dark:text-gray-100"
+									: ''} transition px-0.5 bg-base-0/90 dark:bg-[color-mix(in_oklab,var(--color-base-850)_55%,var(--color-base-900))]/92 backdrop-blur-md text-base-900 dark:text-base-100"
 								dir={$settings?.chatDirection ?? 'auto'}
 							>
 								{#if atSelectedModel !== undefined}
@@ -2442,7 +2444,7 @@
 									{/if}
 
 									<div
-										class="scrollbar-hidden rtl:text-right ltr:text-left bg-transparent dark:text-base-100 outline-hidden w-full pb-0.5 px-1 resize-none h-fit max-h-96 overflow-auto {files.length ===
+										class="scrollbar-hidden rtl:text-right ltr:text-left bg-transparent outline-hidden w-full pb-0.5 px-1 resize-none h-fit max-h-96 overflow-auto {files.length ===
 										0
 											? atSelectedModel !== undefined
 												? 'pt-1'
@@ -2573,7 +2575,7 @@
 																	if (enterPressed) {
 																		e.preventDefault();
 																		if (prompt !== '' || files.length > 0) {
-																			submitPrompt();
+																			dispatch('submit', prompt);
 																		}
 																	}
 																}
@@ -3306,6 +3308,22 @@
 		--gemini-active-ring: 0.9;
 	}
 
+	.gemini-composer-wrap[data-gemini-mode='home'] .gemini-card {
+		box-shadow: 0 10px 30px -6px rgb(15 23 42 / 0.1);
+	}
+
+	:global(.dark) .gemini-composer-wrap[data-gemini-mode='home'] .gemini-card {
+		box-shadow: 0 12px 32px -6px rgb(0 0 0 / 0.42);
+	}
+
+	.gemini-card :global(.input-prose) {
+		color: inherit;
+		--tw-prose-headings: currentColor;
+		--tw-prose-links: currentColor;
+		--tw-prose-bold: currentColor;
+		--tw-prose-quotes: currentColor;
+	}
+
 	.gemini-aura {
 		position: absolute;
 		inset: -6px -10px -10px -10px;
@@ -3320,14 +3338,13 @@
 			var(--gemini-c4) 290deg,
 			var(--gemini-c1) 360deg
 		);
-		filter: blur(26px) saturate(1.15);
-		opacity: 0;
-		transform: scale(0.98);
+		filter: var(--gemini-aura-filter, blur(26px) saturate(1.15));
+		opacity: var(--gemini-aura-opacity, 0);
+		transform: scale(var(--gemini-aura-scale, 0.98));
 		transition:
 			opacity 500ms cubic-bezier(0.22, 1, 0.36, 1),
 			transform 500ms cubic-bezier(0.22, 1, 0.36, 1),
 			filter 500ms ease;
-		animation: gemini-spin 12s linear infinite;
 	}
 
 	.gemini-ring {
@@ -3350,9 +3367,8 @@
 			linear-gradient(#fff 0 0);
 		-webkit-mask-composite: xor;
 		mask-composite: exclude;
-		opacity: 0;
+		opacity: var(--gemini-ring-opacity, 0);
 		transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
-		animation: gemini-spin 12s linear infinite;
 	}
 
 	.gemini-send-pulse {
@@ -3372,82 +3388,75 @@
 		opacity: 0;
 	}
 
-	.gemini-send-pulse.firing {
-		animation: gemini-send-pulse 760ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+	.gemini-composer-wrap[data-gemini-mode='home'][data-gemini-state='idle'] {
+		--gemini-aura-opacity: var(--gemini-idle-aura);
+		--gemini-aura-scale: 1;
+		--gemini-ring-opacity: 0.28;
+		--gemini-rotation-duration: 16s;
 	}
 
-	/* Homepage idle: subtle welcoming glow */
-	.gemini-composer-wrap[data-gemini-mode='home'][data-gemini-state='idle'] .gemini-aura {
-		opacity: var(--gemini-idle-aura);
-		transform: scale(1);
-		animation-duration: 16s;
+	.gemini-composer-wrap[data-gemini-mode='chat'][data-gemini-state='idle']:hover:not(
+			:focus-within
+		) {
+		--gemini-aura-opacity: calc(var(--gemini-idle-aura) * 0.7);
+		--gemini-aura-scale: 1;
+		--gemini-ring-opacity: 0.25;
 	}
 
-	.gemini-composer-wrap[data-gemini-mode='home'][data-gemini-state='idle'] .gemini-ring {
-		opacity: 0.28;
-		animation-duration: 16s;
+	.gemini-composer-wrap[data-gemini-state='idle']:focus-within {
+		--gemini-aura-opacity: var(--gemini-focus-aura);
+		--gemini-aura-scale: 1;
+		--gemini-aura-filter: blur(22px) saturate(1.18);
+		--gemini-ring-opacity: 0.62;
+		--gemini-rotation-duration: 10s;
 	}
 
-	/* In-chat idle: clean, gentle glow on hover */
-	.gemini-composer-wrap[data-gemini-mode='chat'][data-gemini-state='idle']:hover .gemini-aura {
-		opacity: calc(var(--gemini-idle-aura) * 0.7);
-		transform: scale(1);
+	.gemini-composer-wrap[data-gemini-state='thinking'] {
+		--gemini-aura-opacity: calc(var(--gemini-active-aura) * 1.15);
+		--gemini-aura-scale: 1.015;
+		--gemini-aura-filter: blur(28px) saturate(1.3);
+		--gemini-ring-opacity: min(1, calc(var(--gemini-active-ring) * 1.15));
+		--gemini-rotation-duration: 3.8s;
 	}
 
-	.gemini-composer-wrap[data-gemini-mode='chat'][data-gemini-state='idle']:hover .gemini-ring {
-		opacity: 0.25;
+	.gemini-composer-wrap[data-gemini-state='streaming'] {
+		--gemini-aura-opacity: calc(var(--gemini-active-aura) * 0.88);
+		--gemini-aura-scale: 1.005;
+		--gemini-aura-filter: blur(26px) saturate(1.2);
+		--gemini-ring-opacity: min(1, calc(var(--gemini-active-ring) * 0.92));
+		--gemini-rotation-duration: 5.5s;
 	}
 
-	/* Focus / typing */
-	.gemini-composer-wrap:focus-within[data-gemini-state='idle'] .gemini-aura {
-		opacity: var(--gemini-focus-aura);
-		transform: scale(1);
-		filter: blur(22px) saturate(1.18);
-		animation-duration: 10s;
+	@media (forced-colors: none) {
+		.gemini-composer-wrap[data-temporary='false'][data-high-contrast='false']:is(
+				[data-gemini-state='idle']:focus-within,
+				[data-gemini-state='thinking'],
+				[data-gemini-state='streaming']
+			)
+			.gemini-card {
+			border-color: transparent;
+		}
 	}
 
-	.gemini-composer-wrap:focus-within[data-gemini-state='idle'] .gemini-ring {
-		opacity: 0.62;
-		animation-duration: 10s;
-	}
+	@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+		.gemini-composer-wrap[data-high-contrast='false']:is(
+				[data-gemini-mode='home'],
+				:hover,
+				:focus-within,
+				[data-gemini-state='thinking'],
+				[data-gemini-state='streaming']
+			) {
+			--gemini-rotation: gemini-spin;
+		}
 
-	.gemini-composer-wrap:focus-within[data-gemini-state='idle'][data-temporary='false']
-		.gemini-card {
-		border-color: transparent;
-	}
+		.gemini-aura,
+		.gemini-ring {
+			animation: var(--gemini-rotation, none) var(--gemini-rotation-duration, 12s) linear infinite;
+		}
 
-	/* Thinking: energetic rotation + vivid halo */
-	.gemini-composer-wrap[data-gemini-state='thinking'] .gemini-aura {
-		opacity: calc(var(--gemini-active-aura) * 1.15);
-		transform: scale(1.015);
-		filter: blur(28px) saturate(1.3);
-		animation: gemini-spin 3.8s linear infinite;
-	}
-
-	.gemini-composer-wrap[data-gemini-state='thinking'] .gemini-ring {
-		opacity: min(1, calc(var(--gemini-active-ring) * 1.15));
-		animation: gemini-spin 3.8s linear infinite;
-	}
-
-	.gemini-composer-wrap[data-gemini-state='thinking'][data-temporary='false'] .gemini-card {
-		border-color: transparent;
-	}
-
-	/* Streaming: smooth continuous flow */
-	.gemini-composer-wrap[data-gemini-state='streaming'] .gemini-aura {
-		opacity: calc(var(--gemini-active-aura) * 0.88);
-		transform: scale(1.005);
-		filter: blur(26px) saturate(1.2);
-		animation: gemini-spin 5.5s linear infinite;
-	}
-
-	.gemini-composer-wrap[data-gemini-state='streaming'] .gemini-ring {
-		opacity: min(1, calc(var(--gemini-active-ring) * 0.92));
-		animation: gemini-spin 5.5s linear infinite;
-	}
-
-	.gemini-composer-wrap[data-gemini-state='streaming'][data-temporary='false'] .gemini-card {
-		border-color: transparent;
+		.gemini-send-pulse {
+			animation: gemini-send-pulse 760ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+		}
 	}
 
 	/* High-contrast mode: defer to crisp accessibility outline */
@@ -3459,9 +3468,24 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.gemini-aura,
+		.gemini-ring {
+			transition: none;
+		}
+
+		.gemini-send-pulse {
+			display: none;
+		}
+	}
+
+	@media (forced-colors: active) {
+		.gemini-aura,
 		.gemini-ring,
-		.gemini-send-pulse.firing {
-			animation: none;
+		.gemini-send-pulse {
+			display: none;
+		}
+
+		.gemini-card {
+			border-color: CanvasText;
 		}
 	}
 
