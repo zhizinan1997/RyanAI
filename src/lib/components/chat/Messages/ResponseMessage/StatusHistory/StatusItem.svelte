@@ -123,6 +123,28 @@
 					{/if}
 				</div>
 			</div>
+		{:else if status?.action === 'model_fallback'}
+			<div class="flex flex-col justify-center -space-y-0.5">
+				<div
+					class="{(done || status?.done) === false
+						? 'shimmer'
+						: ''} text-base-500 dark:text-base-500 text-[0.90625rem] text-wrap"
+					class:line-clamp-1={clamp}
+				>
+					{#if (done || status?.done) === false && status?.to_model}
+						{$i18n.t('Model unavailable, switching to fallback {{to}}...', {
+							to: status.to_model
+						})}
+					{:else if status?.from_model && status?.to_model}
+						{$i18n.t('{{from}} was unavailable; answered by fallback {{to}}', {
+							from: status.from_model,
+							to: status.to_model
+						})}
+					{:else}
+						{status?.description}
+					{/if}
+				</div>
+			</div>
 		{:else}
 			<div class="flex flex-col justify-center -space-y-0.5">
 				<div

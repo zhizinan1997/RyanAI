@@ -46,6 +46,7 @@
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import ManageModelsModal from './Models/ManageModelsModal.svelte';
 	import ModelDefaultsPanel from './Models/ModelDefaultsPanel.svelte';
+	import ModelFallbackPanel from './Models/ModelFallbackPanel.svelte';
 	import RouterModelsPanel from './Models/RouterModelsPanel.svelte';
 	import ModelMenu from '$lib/components/admin/Settings/Models/ModelMenu.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
@@ -110,6 +111,8 @@
 	let modelOrderDirty = false;
 	let modelDefaultsPanel = null;
 	let modelDefaultsDirty = false;
+	let modelFallbackPanel = null;
+	let modelFallbackDirty = false;
 
 	let viewOption = 'available';
 	let tags: string[] = [];
@@ -373,6 +376,10 @@
 
 		if (modelDefaultsDirty) {
 			await modelDefaultsPanel?.save();
+		}
+
+		if (modelFallbackDirty) {
+			await modelFallbackPanel?.save();
 		}
 
 		savingModelsSettings = false;
@@ -1315,6 +1322,13 @@
 				<div class="shrink-0 space-y-1 pt-2">
 					<RouterModelsPanel bind:this={routerModelsPanel} initHandler={init} />
 
+					<ModelFallbackPanel
+						bind:this={modelFallbackPanel}
+						bind:dirty={modelFallbackDirty}
+						models={models ?? []}
+						initHandler={init}
+					/>
+
 					<ModelDefaultsPanel
 						bind:this={modelDefaultsPanel}
 						bind:dirty={modelDefaultsDirty}
@@ -1326,7 +1340,7 @@
 					<button
 						class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-900 px-2.5 text-xs font-normal text-base-0 transition hover:bg-base-1000 disabled:opacity-60 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0 disabled:cursor-not-allowed"
 						type="button"
-						disabled={(!modelOrderDirty && !modelDefaultsDirty) ||
+						disabled={(!modelOrderDirty && !modelDefaultsDirty && !modelFallbackDirty) ||
 							savingModelOrder ||
 							savingModelsSettings}
 						on:click={async () => {

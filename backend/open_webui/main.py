@@ -270,6 +270,7 @@ from open_webui.utils.middleware import (
     publish_chat_failed_event,
 )
 from open_webui.utils.misc import get_response_error_detail, merge_model_params
+from open_webui.utils.model_fallback import execute_chat_completion_with_fallback
 from open_webui.utils.model_ids import strip_provider_model_prefix
 from open_webui.utils.models import (
     check_model_access,
@@ -1789,7 +1790,41 @@ async def chat_completion(
 
                     asyncio.create_task(run_router_title_generation())
 
-                response = await chat_completion_handler(request, form_data, user)
+                fallback_event_emitter = (
+                    await get_event_emitter(metadata)
+                    if metadata.get('session_id') and metadata.get('chat_id')
+                    else None
+                )
+                fallback_result = await execute_chat_completion_with_fallback(
+                    request,
+                    form_data,
+                    user,
+                    completion_handler=chat_completion_handler,
+                    model=model,
+                    metadata=metadata,
+                    event_emitter=fallback_event_emitter,
+                )
+                if fallback_result.error_detail is not None:
+                    error_detail = fallback_result.error_detail
+                    error_status = fallback_result.error_status
+                    if metadata.get('session_id') and metadata.get('chat_id'):
+                        return None
+                    if isinstance(fallback_result.response, Response):
+                        return fallback_result.response
+                    raise HTTPException(
+                        status_code=error_status or status.HTTP_502_BAD_GATEWAY,
+                        detail=error_detail,
+                    )
+
+                response = fallback_result.response
+                if fallback_result.fallback_used:
+                    form_data['model'] = fallback_result.model_id
+                    if fallback_result.model is not None:
+                        model = fallback_result.model
+                    metadata['selected_model_id'] = fallback_result.model_id
+                    metadata['strategy'] = 'fallback'
+                    metadata['fallback_from'] = fallback_result.fallback_from
+                    metadata['fallback_attempts'] = fallback_result.attempts
 
                 if isinstance(response, Response) and response.status_code >= 400:
                     error_detail = get_response_error_detail(response)
@@ -2696,7 +2731,7 @@ async def get_app_config(request: Request):
                     'splash_notice_title': config.get('ui.splash_notice_title'),
                     'splash_notice_content': config.get('ui.splash_notice_content'),
                     'splash_notice_media_url': (
-                        f"/api/v1/auths/admin/config/splash-notice/media/{urllib.parse.quote(config.get('ui.splash_notice_media'))}"
+                        f'/api/v1/auths/admin/config/splash-notice/media/{urllib.parse.quote(config.get("ui.splash_notice_media"))}'
                         if config.get('ui.splash_notice_media')
                         else ''
                     ),
@@ -2723,7 +2758,7 @@ async def get_app_config(request: Request):
                             'splash_notice_title': config.get('ui.splash_notice_title'),
                             'splash_notice_content': config.get('ui.splash_notice_content'),
                             'splash_notice_media_url': (
-                                f"/api/v1/auths/admin/config/splash-notice/media/{urllib.parse.quote(config.get('ui.splash_notice_media'))}"
+                                f'/api/v1/auths/admin/config/splash-notice/media/{urllib.parse.quote(config.get("ui.splash_notice_media"))}'
                                 if config.get('ui.splash_notice_media')
                                 else ''
                             ),

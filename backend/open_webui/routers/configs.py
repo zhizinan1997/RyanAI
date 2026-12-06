@@ -76,6 +76,13 @@ MODELS_CONFIG_KEYS = {
     'DEFAULT_MODEL_METADATA': 'models.default_metadata',
     'DEFAULT_MODEL_PARAMS': 'models.default_params',
 }
+MODEL_FALLBACK_CONFIG_KEYS = {
+    'ENABLE_MODEL_FALLBACK': 'models.fallback.enabled',
+    'MODEL_FALLBACK_LIST': 'models.fallback.models',
+    'MODEL_FALLBACK_MAX_ATTEMPTS': 'models.fallback.max_attempts',
+    'MODEL_FALLBACK_COOLDOWN_SECONDS': 'models.fallback.cooldown_seconds',
+    'MODEL_FALLBACK_FAILURE_THRESHOLD': 'models.fallback.failure_threshold',
+}
 USAGE_CONFIG_KEYS = {
     'CREDIT_NO_CHARGE_EMPTY_RESPONSE': 'credit.no_charge_empty_response',
     'CREDIT_NO_CREDIT_MSG': 'credit.no_credit_msg',
@@ -719,6 +726,76 @@ async def set_models_config(request: Request, form_data: ModelsConfigForm, user=
             'default_models': values.get('DEFAULT_MODELS'),
             'default_pinned_models': values.get('DEFAULT_PINNED_MODELS'),
             'model_order_count': len(values.get('MODEL_ORDER_LIST') or []),
+        },
+    )
+    return values
+
+
+class ModelFallbackConfigForm(BaseModel):
+    ENABLE_MODEL_FALLBACK: bool = False
+    MODEL_FALLBACK_LIST: list[str] = Field(default_factory=list)
+    MODEL_FALLBACK_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=10)
+    MODEL_FALLBACK_COOLDOWN_SECONDS: int = Field(default=60, ge=0, le=3600)
+    MODEL_FALLBACK_FAILURE_THRESHOLD: int = Field(default=3, ge=1, le=20)
+
+    @field_validator('MODEL_FALLBACK_LIST', mode='before')
+    @classmethod
+    def normalize_fallback_models(cls, value):
+        if value is None:
+            return []
+        if isinstance(value, str):
+            raw_items = value.split(',')
+        elif isinstance(value, (list, tuple)):
+            raw_items = value
+        else:
+            raise ValueError('MODEL_FALLBACK_LIST must be a list of model IDs.')
+
+        normalized = []
+        seen = set()
+        for item in raw_items:
+            if not isinstance(item, str):
+                raise ValueError('Fallback model ID must be a string.')
+            model_id = item.strip()
+            if not model_id:
+                continue
+            if model_id.startswith('agent:'):
+                raise ValueError('Agent models cannot be used as fallback models.')
+            if model_id not in seen:
+                seen.add(model_id)
+                normalized.append(model_id)
+        return normalized
+
+
+@router.get('/model_fallback', response_model=ModelFallbackConfigForm)
+async def get_model_fallback_config(user=Depends(get_admin_user)):
+    return await get_config_values(MODEL_FALLBACK_CONFIG_KEYS)
+
+
+@router.post('/model_fallback', response_model=ModelFallbackConfigForm)
+async def set_model_fallback_config(
+    request: Request,
+    form_data: ModelFallbackConfigForm,
+    user=Depends(get_admin_user),
+):
+    router_models = await Config.get('router.models', []) or []
+    router_model_ids = {m.get('id') for m in router_models if isinstance(m, dict) and m.get('id')}
+    app_models = getattr(getattr(request, 'app', None), 'state', None)
+    models_map = getattr(app_models, 'MODELS', None) or {}
+    for fallback_id in form_data.MODEL_FALLBACK_LIST:
+        if fallback_id in router_model_ids or (models_map.get(fallback_id) or {}).get('owned_by') == 'router':
+            raise HTTPException(status_code=400, detail='Router models cannot be used as fallback models.')
+
+    await Config.upsert(config_updates(form_data.model_dump(), MODEL_FALLBACK_CONFIG_KEYS))
+    values = await get_config_values(MODEL_FALLBACK_CONFIG_KEYS)
+    await publish_event(
+        request,
+        EVENTS.CONFIG_MODELS_UPDATED,
+        actor=user,
+        subject_id='model_fallback',
+        subject_type='config',
+        data={
+            'fallback_enabled': values.get('ENABLE_MODEL_FALLBACK'),
+            'fallback_model_count': len(values.get('MODEL_FALLBACK_LIST') or []),
         },
     )
     return values

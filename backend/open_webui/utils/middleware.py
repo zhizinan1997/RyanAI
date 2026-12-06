@@ -107,6 +107,7 @@ from open_webui.utils.filter import (
 from open_webui.utils.images.connections import get_requested_image_model
 from open_webui.utils.json_codec import JSONCodec, dumps_bytes
 from open_webui.utils.mcp.apps import MCPAppResult
+from open_webui.utils.model_fallback import execute_chat_completion_with_fallback
 from open_webui.utils.memory import (
     add_memory_context,
     memory_context_enabled,
@@ -5047,9 +5048,7 @@ async def streaming_chat_response_handler(response, ctx):
                                             )
                                         except Exception:
                                             pass
-                                    await event_emitter(
-                                        {'type': 'chat:completion', 'data': {'error': error_payload}}
-                                    )
+                                    await event_emitter({'type': 'chat:completion', 'data': {'error': error_payload}})
                             except Exception:
                                 pass
                             continue
@@ -5158,9 +5157,7 @@ async def streaming_chat_response_handler(response, ctx):
                                             log.error(
                                                 'Provider returned error (streaming): %s', response_metadata['error']
                                             )
-                                            error_payload = await build_stream_error_payload(
-                                                response_metadata['error']
-                                            )
+                                            error_payload = await build_stream_error_payload(response_metadata['error'])
                                             if save_to_chat:
                                                 try:
                                                     await Chats.upsert_message_to_chat_by_id_and_message_id(
@@ -6386,12 +6383,23 @@ async def streaming_chat_response_handler(response, ctx):
                             new_form_data = final_answer_payload(new_form_data)
                         new_form_data = normalize_messages_for_model(new_form_data)
 
-                        res = await generate_chat_completion(
+                        fallback_result = await execute_chat_completion_with_fallback(
                             request,
                             new_form_data,
                             user,
+                            completion_handler=generate_chat_completion,
+                            model=model,
+                            metadata=metadata,
+                            event_emitter=event_emitter,
                             bypass_system_prompt=True,
                         )
+                        if fallback_result.error_detail is not None:
+                            await emit_message_error(get_message_error_content(fallback_result.error_detail))
+                            break
+                        res = fallback_result.response
+                        if fallback_result.fallback_used:
+                            new_form_data['model'] = fallback_result.model_id
+                            form_data['model'] = fallback_result.model_id
 
                         if isinstance(res, StreamingResponse):
                             # Reset response-relative output indices; keep prior output as the UI history prefix.
@@ -6593,12 +6601,23 @@ async def streaming_chat_response_handler(response, ctx):
 
                             new_form_data = normalize_messages_for_model(new_form_data)
 
-                            res = await generate_chat_completion(
+                            fallback_result = await execute_chat_completion_with_fallback(
                                 request,
                                 new_form_data,
                                 user,
+                                completion_handler=generate_chat_completion,
+                                model=model,
+                                metadata=metadata,
+                                event_emitter=event_emitter,
                                 bypass_system_prompt=True,
                             )
+                            if fallback_result.error_detail is not None:
+                                await emit_message_error(get_message_error_content(fallback_result.error_detail))
+                                break
+                            res = fallback_result.response
+                            if fallback_result.fallback_used:
+                                new_form_data['model'] = fallback_result.model_id
+                                form_data['model'] = fallback_result.model_id
 
                             if isinstance(res, StreamingResponse):
                                 try:

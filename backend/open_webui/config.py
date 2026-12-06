@@ -1832,6 +1832,12 @@ except Exception as e:
 
 DEFAULT_MODEL_PARAMS = default_model_params
 
+ENABLE_MODEL_FALLBACK = os.getenv('ENABLE_MODEL_FALLBACK', 'False').lower() == 'true'
+MODEL_FALLBACK_LIST = [m.strip() for m in os.getenv('MODEL_FALLBACK_LIST', '').split(',') if m.strip()]
+MODEL_FALLBACK_MAX_ATTEMPTS = max(1, min(10, int(os.getenv('MODEL_FALLBACK_MAX_ATTEMPTS', '2') or '2')))
+MODEL_FALLBACK_COOLDOWN_SECONDS = max(0, min(3600, int(os.getenv('MODEL_FALLBACK_COOLDOWN_SECONDS', '60') or '60')))
+MODEL_FALLBACK_FAILURE_THRESHOLD = max(1, min(20, int(os.getenv('MODEL_FALLBACK_FAILURE_THRESHOLD', '3') or '3')))
+
 try:
     default_interface_settings = JSONCodec.loads(os.getenv('DEFAULT_INTERFACE_SETTINGS', '{}'))
 except Exception as e:
@@ -2329,7 +2335,6 @@ USAGE_CALCULATE_FEATURE_TOOL_SERVER_PRICE = os.getenv('USAGE_CALCULATE_FEATURE_T
 USAGE_CALCULATE_MINIMUM_COST = os.getenv('USAGE_CALCULATE_MINIMUM_COST', '0')
 
 USAGE_CUSTOM_PRICE_CONFIG = os.getenv('USAGE_CUSTOM_PRICE_CONFIG', '[]')
-
 
 
 # FastAPI / AnyIO settings
@@ -3436,6 +3441,11 @@ DEFAULT_CONFIG = {
     'ui.model_order_list': MODEL_ORDER_LIST,
     'models.default_metadata': DEFAULT_MODEL_METADATA,
     'models.default_params': DEFAULT_MODEL_PARAMS,
+    'models.fallback.enabled': ENABLE_MODEL_FALLBACK,
+    'models.fallback.models': MODEL_FALLBACK_LIST,
+    'models.fallback.max_attempts': MODEL_FALLBACK_MAX_ATTEMPTS,
+    'models.fallback.cooldown_seconds': MODEL_FALLBACK_COOLDOWN_SECONDS,
+    'models.fallback.failure_threshold': MODEL_FALLBACK_FAILURE_THRESHOLD,
     'ui.default_user_role': DEFAULT_USER_ROLE,
     'ui.default_group_id': DEFAULT_GROUP_ID,
     'ui.pending_user_overlay_title': PENDING_USER_OVERLAY_TITLE,

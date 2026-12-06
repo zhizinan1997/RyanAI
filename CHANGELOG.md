@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.5.2] - 2026-12-06
+
+### Added
+
+- 新增全局模型自动回退机制：管理员可在「管理后台 → 模型设置」中启用并配置按优先级排序的全局兜底模型列表、最大回退次数与短时故障熔断冷却时间；主模型请求失败或流式输出首包前发生异常时，自动按序切换至有权限、积分充足且支持当前能力的可用备用模型，并在对话状态栏与消息头显示已切换提示。
+
+### Fixed
+
+- 修复流式思考摘要多段输出时单行预览闪烁或换行的问题，保持在单行内稳定更新展示。
+
 ## [0.13.5.1] - 2026-12-05
 
 ### Added
@@ -847,6 +857,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🚦 **Stricter MCP timeouts and redirects.** "MCP_INITIALIZE_TIMEOUT", 10 seconds by default, now also limits listing tools and reading resources on MCP servers, so slow servers may need a higher value, and MCP connections now only follow redirects that stay on the same address. [#33087](https://github.com/open-webui/open-webui/pull/33087), [Commit](https://github.com/open-webui/open-webui/commit/8151826483163877cec837b35ba7c1affdd1fb5a)
 - ⌨️ **Shift quick actions removed.** Holding Shift over a sidebar chat no longer shows the quick Archive and Delete buttons, since Shift-click now selects chats, which are then archived or deleted together, and deleting asks for confirmation first. [Commit](https://github.com/open-webui/open-webui/commit/acc231774d00d8856feefd2e7a3ef4b503a8224e), [#32543](https://github.com/open-webui/open-webui/issues/32543)
 - ✉️ **No emails on hover.** Hovering an owner in the workspace lists and admin Functions, or a person in access settings, no longer shows their email address, since the profile card that replaces the tooltip does not include it. [Commit](https://github.com/open-webui/open-webui/commit/02974f41e9b7c9d34f2cd7c664c2a04fd6ac12ae), [Commit](https://github.com/open-webui/open-webui/commit/72cc79b8f336a753b6e75e0f3415630601b14759), [Commit](https://github.com/open-webui/open-webui/commit/ba34b1c47c1d054d2f9c498d0aed862ec06da41a)
+
 ## [0.12.3.1] - 2026-10-18
 
 ### Changed

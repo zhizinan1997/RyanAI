@@ -83,6 +83,8 @@
 		id: string;
 		model: string;
 		modelName?: string;
+		selectedModelId?: string;
+		strategy?: string | null;
 		content: string;
 		output?: OutputItem[];
 		contextSummary?: string;
@@ -901,7 +903,13 @@
 						</span>
 					</Tooltip>
 					{#if showSelectedModel}
-						<span class="truncate text-base-500">{selectedModelName}</span>
+						<span class="truncate text-base-500">
+							{#if message?.strategy === 'fallback'}
+								{$i18n.t('Fallback to {{model}}', { model: selectedModelName })}
+							{:else}
+								{selectedModelName}
+							{/if}
+						</span>
 					{/if}
 				</Name>
 			{/if}
@@ -1150,18 +1158,18 @@
 								/>
 							{/if}
 
-								{#if showWaitingSkeleton}
-									<div class="my-2 space-y-2 max-w-md" aria-hidden="true">
-										<div class="gemini-skeleton-bar w-full"></div>
-										<div class="gemini-skeleton-bar w-5/6" style:--sweep-delay="140ms"></div>
-										<div class="gemini-skeleton-bar w-3/5" style:--sweep-delay="280ms"></div>
-									</div>
-								{:else if isGenerating && hasResponseContent}
-									<div class="text-[0.90625rem] leading-relaxed" aria-hidden="true">
-										<span
-											class="gemini-stream-cursor inline-block w-[0.25rem] h-3.5 rounded-xs ml-0.5 align-text-bottom"
-										></span>
-									</div>
+							{#if showWaitingSkeleton}
+								<div class="my-2 space-y-2 max-w-md" aria-hidden="true">
+									<div class="gemini-skeleton-bar w-full"></div>
+									<div class="gemini-skeleton-bar w-5/6" style:--sweep-delay="140ms"></div>
+									<div class="gemini-skeleton-bar w-3/5" style:--sweep-delay="280ms"></div>
+								</div>
+							{:else if isGenerating && hasResponseContent}
+								<div class="text-[0.90625rem] leading-relaxed" aria-hidden="true">
+									<span
+										class="gemini-stream-cursor inline-block w-[0.25rem] h-3.5 rounded-xs ml-0.5 align-text-bottom"
+									></span>
+								</div>
 							{/if}
 
 							{#if message?.error}
