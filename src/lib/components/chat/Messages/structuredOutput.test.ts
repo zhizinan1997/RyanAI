@@ -89,6 +89,83 @@ describe('streamed reasoning summaries', () => {
 		expect(row.token).toMatchObject({ preview: '', text: '> 旧版可展开的文本。' });
 	});
 
+	it('can render an active reasoning item with null content and no summary yet', () => {
+		const output = applyResponseStreamEvent([], {
+			type: 'response.output_item.added',
+			output_index: 0,
+			item: { ...reasoning, content: null }
+		});
+		expect(reasoningRow(output).token).toMatchObject({
+			preview: '',
+			text: '',
+			attributes: { done: 'false' }
+		});
+	});
+
+	it('keeps the summary active when the provider announces an empty answer item', () => {
+		const output = applyResponseStreamEvent([{ ...reasoning, summary: '正在比较方案。' }], {
+			type: 'response.output_item.added',
+			output_index: 1,
+			item: { id: 'answer-1', type: 'message', status: 'in_progress', content: [] }
+		});
+		expect(reasoningRow(output).token).toMatchObject({
+			preview: '正在比较方案。',
+			attributes: { done: 'false' }
+		});
+
+		const answer = applyResponseStreamEvent(output, {
+			type: 'response.output_text.delta',
+			item_id: 'answer-1',
+			content_index: 0,
+			delta: '这里是正文。'
+		});
+		expect(reasoningRow(answer).token).toMatchObject({
+			preview: '',
+			attributes: { done: 'true' }
+		});
+	});
+
+	it('shows only one reasoning row when completion adds an empty reasoning item with a new ID', () => {
+		const output = applyResponseStreamEvent([{ ...reasoning, summary: '正在核对问题。' }], {
+			type: 'response.completed',
+			response: {
+				output: [
+					{ id: 'final-reasoning', type: 'reasoning', status: 'completed', summary: [] },
+					{
+						id: 'answer',
+						type: 'message',
+						content: [{ type: 'output_text', text: '这里是正文。' }]
+					}
+				]
+			}
+		});
+
+		expect(buildOutputDisplayItems(output)).toMatchObject([
+			{
+				id: reasoningRow([reasoning]).id,
+				token: { text: '> 正在核对问题。', preview: '', attributes: { done: 'true' } }
+			},
+			{ type: 'message', text: '这里是正文。' }
+		]);
+	});
+
+	it('keeps previous points visible as the next reasoning item starts, then combines summaries', () => {
+		const first = { ...reasoning, status: 'completed', summary: '先核对数据。' };
+		const second = { ...reasoning, id: 'reasoning-2' };
+
+		expect(buildOutputDisplayItems([first, second])).toMatchObject([
+			{ token: { preview: '先核对数据。', attributes: { done: 'false' } } }
+		]);
+		expect(buildOutputDisplayItems([first, { ...second, summary: '再比较方案。' }])).toMatchObject([
+			{
+				token: {
+					preview: '再比较方案。',
+					text: '> 先核对数据。\n> \n> 再比较方案。'
+				}
+			}
+		]);
+	});
+
 	it('gives reasoning its own disclosure while keeping consecutive tool calls grouped', () => {
 		const output = [
 			{ id: 'tool-1', type: 'function_call', name: 'inspect' },

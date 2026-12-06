@@ -21,7 +21,7 @@ export type OutputItem = {
 	tool_type?: string;
 	tool_targets?: Record<string, { tool_id: string; tool_type: string }>;
 	arguments?: unknown;
-	content?: OutputContentPart[];
+	content?: OutputContentPart[] | null;
 	summary?: OutputContentPart[] | string;
 	output?: OutputContentPart[];
 	files?: unknown;
@@ -128,8 +128,8 @@ function getPartText(part: OutputContentPart): string {
 	return String(part?.text ?? '');
 }
 
-function getTextFromParts(parts: OutputContentPart[] = []): string {
-	return parts.map(getPartText).join('');
+function getTextFromParts(parts: OutputItem['content']): string {
+	return Array.isArray(parts) ? parts.map(getPartText).join('') : '';
 }
 
 function stringifyAttribute(value: unknown): string {
@@ -151,7 +151,11 @@ function isDoneStatus(status?: string): boolean {
 }
 
 function getMessageText(item: OutputItem): string {
-	return getTextFromParts(item.content ?? []);
+	return getTextFromParts(item.content);
+}
+
+function hasMessageText(item: OutputItem): boolean {
+	return Array.isArray(item.content) && item.content.some((part) => getPartText(part).trim());
 }
 
 function getReasoningSummaryParts(item: OutputItem): OutputContentPart[] {
@@ -301,7 +305,7 @@ export function buildToolCallToken(
 	};
 }
 
-function buildReasoningToken(item: OutputItem, isLastItem: boolean) {
+function buildReasoningToken(item: OutputItem, isLastItem: boolean): OutputDetailToken {
 	const duration = item.duration ?? '';
 	const isDone = isDoneStatus(item.status) || item.duration != null || !isLastItem;
 	const summaryParts = getReasoningSummaryParts(item);
@@ -320,7 +324,7 @@ function buildReasoningToken(item: OutputItem, isLastItem: boolean) {
 	return {
 		summary: isDone ? `Thought for ${duration || 0} seconds` : 'Thinking...',
 		text,
-		preview: isDone ? '' : getLatestReasoningPoint(summaryParts),
+		preview: getLatestReasoningPoint(summaryParts),
 		attributes: {
 			type: 'reasoning',
 			done: isDone ? 'true' : 'false',
@@ -404,9 +408,6 @@ function buildDetailToken(
 	if (item.type === 'function_call') {
 		return buildToolCallToken(item, toolOutputByCallId);
 	}
-	if (item.type === 'reasoning') {
-		return buildReasoningToken(item, isLastItem);
-	}
 	if (item.type === 'open_webui:code_interpreter') {
 		return buildCodeInterpreterToken(item, isLastItem);
 	}
@@ -438,6 +439,16 @@ export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDispla
 	const currentDetailTokens: OutputDetailToken[] = [];
 	const toolOutputByCallId: Record<string, OutputItem> = {};
 	const toolCallByCallId: Record<string, OutputItem> = {};
+	let latestReasoningPoint = '';
+
+	// The provider can announce a message item before it has started writing the answer.
+	let lastReasoningActivityIndex = output.length - 1;
+	while (
+		output[lastReasoningActivityIndex]?.type === 'message' &&
+		!hasMessageText(output[lastReasoningActivityIndex])
+	) {
+		lastReasoningActivityIndex -= 1;
+	}
 
 	for (const item of output) {
 		if (item?.type === 'function_call_output' && item.call_id) {
@@ -518,16 +529,35 @@ export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDispla
 			return;
 		}
 
-		if (item.type && DETAIL_OUTPUT_TYPES.has(item.type)) {
-			const token = buildDetailToken(item, index === output.length - 1, toolOutputByCallId);
-			if (token?.attributes.type === 'reasoning') {
-				flushDetails();
+		if (item.type === 'reasoning') {
+			flushDetails();
+			const token = buildReasoningToken(item, index === lastReasoningActivityIndex);
+			const previous = displayItems.at(-1);
+			const adjacent =
+				previous?.type === 'detail_single' && previous.token.attributes.type === 'reasoning';
+			latestReasoningPoint = token.preview || (adjacent ? latestReasoningPoint : '');
+			token.preview = token.attributes.done === 'true' ? '' : latestReasoningPoint;
+
+			if (adjacent) {
+				// Streams can end with another reasoning item, sometimes with no summary at all.
+				if (previous.token.text !== token.text) {
+					token.text = [previous.token.text, token.text].filter(Boolean).join('\n> \n');
+				}
+				token.attributes.duration ||= previous.token.attributes.duration;
+				previous.token = token;
+			} else {
 				displayItems.push({
 					type: 'detail_single',
 					id: `reasoning-${item.id ?? index}`,
 					token
 				});
-			} else if (token) {
+			}
+			return;
+		}
+
+		if (item.type && DETAIL_OUTPUT_TYPES.has(item.type)) {
+			const token = buildDetailToken(item, index === output.length - 1, toolOutputByCallId);
+			if (token) {
 				currentDetailTokens.push(token);
 			}
 			return;
@@ -597,9 +627,7 @@ export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDispla
 }
 
 export function hasOutputText(output: OutputItem[]): boolean {
-	return output.some(
-		(item) => item?.type === 'message' && item.content?.some((part) => getPartText(part).trim())
-	);
+	return output.some((item) => item?.type === 'message' && hasMessageText(item));
 }
 
 export function getOutputText(output?: OutputItem[] | null): string {
