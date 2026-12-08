@@ -1,0 +1,21 @@
+name: Verify release candidate build
+on:
+  push:
+    branches: [dot/verify-ryan-build-20261208]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5.0.0
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
