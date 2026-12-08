@@ -212,7 +212,9 @@
 									class="flex items-center justify-between gap-2 rounded-xl border border-base-100 px-2.5 py-1.5 text-xs dark:border-base-850"
 								>
 									<div class="flex min-w-0 flex-1 items-center gap-2">
-										<span class="grid size-5 shrink-0 place-items-center rounded-full bg-base-100 font-mono text-[0.6875rem] text-base-600 dark:bg-base-850 dark:text-base-300">
+										<span
+											class="grid size-5 shrink-0 place-items-center rounded-full bg-base-100 font-mono text-[0.6875rem] text-base-600 dark:bg-base-850 dark:text-base-300"
+										>
 											{idx + 1}
 										</span>
 										<div class="min-w-0 flex-1">
@@ -288,7 +290,9 @@
 							</option>
 							{#each selectableModels as candidate (candidate.id)}
 								<option value={candidate.id} class="bg-base-50 dark:bg-base-850">
-									{candidate.name && candidate.name !== candidate.id ? `${candidate.name} (${candidate.id})` : candidate.id}
+									{candidate.name && candidate.name !== candidate.id
+										? `${candidate.name} (${candidate.id})`
+										: candidate.id}
 								</option>
 							{/each}
 						</select>

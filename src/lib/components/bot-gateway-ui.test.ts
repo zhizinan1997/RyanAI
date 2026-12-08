@@ -31,6 +31,19 @@ describe('bot gateway UI refresh behavior', () => {
 		expect(unbind.slice(refresh)).toContain('Keep the confirmed local removal');
 	});
 
+	it('starts status polling only after the new WeChat session has been accepted', () => {
+		const source = componentSource('./chat/Settings/BotBindings.svelte');
+		const startLogin = source.slice(
+			source.indexOf('const loginWeChat = async'),
+			source.indexOf('const unbind = async')
+		);
+		const post = startLogin.indexOf('await beginBotGatewayUserLogin(');
+		const accepted = startLogin.indexOf('loginSession = initial');
+		expect(post).toBeGreaterThanOrEqual(0);
+		expect(accepted).toBeGreaterThan(post);
+		expect(startLogin.indexOf('setInterval(pollLogin')).toBeGreaterThan(accepted);
+	});
+
 	it('refreshes admin connection rows alongside operations polling', () => {
 		const source = componentSource('./admin/Settings/Integrations.svelte');
 		const polling = source.slice(

@@ -57,8 +57,6 @@
 				: item?.configured
 					? $i18n.t('Configured')
 					: $i18n.t('Not configured');
-	// An in-flight status poll can change the session while the start request is awaiting.
-	const currentSession = (): BotGatewayLoginSession | null => loginSession;
 	$: wechatLoginView = loginView(loginSession);
 
 	const load = async () => {
@@ -156,8 +154,7 @@
 		const attempt = loginAttempt;
 		try {
 			const session = await getBotGatewayUserLoginState(localStorage.token);
-			if (!showLogin || attempt !== loginAttempt || isLoginFinished(currentSession()?.state))
-				return;
+			if (!showLogin || attempt !== loginAttempt || isLoginFinished(loginSession?.state)) return;
 			loginSession = session;
 			if (isLoginFinished(loginSession.state)) {
 				stopPolling();
@@ -175,33 +172,23 @@
 		loginSession = null;
 		busyChannel = 'wechat';
 		showLogin = true;
-		// Start polling immediately. The sidecar may have created the QR code
-		// before the initial login request finishes.
-		loginPoll = setInterval(pollLogin, 1000);
 		try {
 			const initial = await beginBotGatewayUserLogin(localStorage.token);
 			if (!showLogin || attempt !== loginAttempt) return;
-			// A faster poll may already have supplied a QR code or terminal result.
-			if (
-				!isLoginFinished(currentSession()?.state) &&
-				(isLoginFinished(initial.state) || !currentSession()?.qr_code)
-			) {
-				loginSession = initial;
+			loginSession = initial;
+			// GET returns the connection's current login, not a particular attempt.
+			// A poll before POST completes could report the previous QR or logged_out state.
+			if (!isLoginFinished(initial.state)) {
+				loginPoll = setInterval(pollLogin, 1000);
+				void pollLogin();
 			}
-			if (isLoginFinished(currentSession()?.state)) stopPolling();
 			try {
 				connections = await getBotGatewayUserConnections(localStorage.token);
 			} catch {
 				// A failed list refresh must not hide a successful login or usable QR code.
 			}
 		} catch (error) {
-			// A slow initial response must not hide a QR code obtained by polling.
-			if (
-				attempt === loginAttempt &&
-				showLogin &&
-				!currentSession()?.qr_code &&
-				!isLoginFinished(currentSession()?.state)
-			) {
+			if (attempt === loginAttempt && showLogin) {
 				loginSession = { state: 'error', qr_code: null, message: null, expires_at: null };
 				stopPolling();
 				toast.error(

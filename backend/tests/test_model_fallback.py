@@ -169,7 +169,10 @@ class ModelFallbackExecutionTests(IsolatedAsyncioTestCase):
 
     async def test_live_tool_sessions_survive_attempt_copy(self):
         client = asyncio.get_running_loop().create_future()
-        body = {'metadata': {'mcp_clients': {'s': client}, 'selected_model_id': 'primary'}, 'messages': [{'content': 'hi'}]}
+        body = {
+            'metadata': {'mcp_clients': {'s': client}, 'selected_model_id': 'primary'},
+            'messages': [{'content': 'hi'}],
+        }
         attempt = model_fallback._prepare_attempt_form_data(body, 'backup', {}, True)
         self.assertIs(attempt['metadata']['mcp_clients']['s'], client)
         attempt['messages'][0]['content'] = 'changed'
@@ -184,7 +187,9 @@ class ModelFallbackExecutionTests(IsolatedAsyncioTestCase):
 
     async def test_nonretryable_backup_stops_chain(self):
         models = {k: _model_entry(k) for k in ['primary', 'backup-1', 'backup-2']}
-        cfg = dict(enabled=True, models=['backup-1', 'backup-2'], max_attempts=3, cooldown_seconds=60, failure_threshold=3)
+        cfg = dict(
+            enabled=True, models=['backup-1', 'backup-2'], max_attempts=3, cooldown_seconds=60, failure_threshold=3
+        )
         calls = []
         emitter = AsyncMock()
 
@@ -201,8 +206,11 @@ class ModelFallbackExecutionTests(IsolatedAsyncioTestCase):
             patch.object(model_fallback, 'check_credit_by_user_id', return_value=None),
         ):
             result = await model_fallback.execute_chat_completion_with_fallback(
-                _make_request(models), {'model': 'primary', 'messages': [{'role': 'user', 'content': 'hi'}]},
-                _make_user(), completion_handler=handler, event_emitter=emitter,
+                _make_request(models),
+                {'model': 'primary', 'messages': [{'role': 'user', 'content': 'hi'}]},
+                _make_user(),
+                completion_handler=handler,
+                event_emitter=emitter,
             )
         self.assertEqual(calls, ['primary', 'backup-1'])
         self.assertEqual(result.error_status, 422)
@@ -453,6 +461,51 @@ class ModelFallbackExecutionTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(chunks), 2)
         self.assertIn('Partial answer', chunks[0])
         self.assertIn('Stream disconnected', chunks[1])
+
+    async def test_fallback_filters_only_known_incompatible_provider_tool_requests(
+        self,
+    ):
+        models = {
+            'no-tools': {
+                **_model_entry('no-tools'),
+                'openai': {'supported_parameters': ['temperature']},
+            },
+            'preset': _model_entry('preset'),
+            'unknown': _model_entry('unknown', capabilities={'builtin_tools': False}),
+            'malformed': {
+                **_model_entry('malformed'),
+                'openai': {'supported_parameters': [None]},
+            },
+            'compatible': {
+                **_model_entry('compatible'),
+                'openai': {'supported_parameters': ['tools']},
+            },
+        }
+        config = {'models': list(models), 'cooldown_seconds': 0}
+        records = {'preset': _model_record('preset', base_model_id='no-tools')}
+        with patch.object(model_fallback.Models, 'get_model_by_id', AsyncMock(side_effect=records.get)):
+            for payload, expected in [
+                (
+                    {'tools': [{'type': 'function'}]},
+                    ['unknown', 'malformed', 'compatible'],
+                ),
+                ({'tools': []}, list(models)),
+                (
+                    {
+                        'metadata': {
+                            'tools': {'resolved': {}},
+                            'params': {'function_calling': 'legacy'},
+                        }
+                    },
+                    list(models),
+                ),
+            ]:
+                with self.subTest(payload=payload):
+                    healthy, cooling = await model_fallback.select_fallback_candidates(
+                        _make_request(models), None, 'primary', payload, config
+                    )
+                    self.assertEqual([entry['id'] for entry in healthy], expected)
+                    self.assertEqual(cooling, [])
 
     async def test_candidate_filtering_and_max_attempts(self):
         models = {

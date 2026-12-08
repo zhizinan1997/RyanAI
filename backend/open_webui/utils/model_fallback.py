@@ -291,6 +291,18 @@ def _request_has_vision(form_data: dict) -> bool:
     return False
 
 
+def _provider_excludes_tools(model: dict) -> bool:
+    # Only trust a well-formed, provider-reported parameter list. Unknown support
+    # is common, and disabling built-in tools doesn't disable external functions.
+    provider = model.get('openai')
+    params = provider.get('supported_parameters') if isinstance(provider, dict) else None
+    return (
+        isinstance(params, list)
+        and all(isinstance(name, str) and name.strip() for name in params)
+        and not any(name.strip() == 'tools' for name in params)
+    )
+
+
 async def select_fallback_candidates(
     request: Any,
     user: Any,
@@ -319,6 +331,7 @@ async def select_fallback_candidates(
         excluded_base_ids.add(primary_info.base_model_id)
 
     needs_vision = _request_has_vision(form_data)
+    needs_tools = bool(form_data.get('tools'))
     enforce_access = bool(
         not BYPASS_MODEL_ACCESS_CONTROL
         and user is not None
@@ -346,6 +359,14 @@ async def select_fallback_candidates(
             continue
         if candidate_info and candidate_info.base_model_id in excluded_base_ids:
             continue
+
+        if needs_tools:
+            # Presets inherit their transport from the base model; the registry
+            # stores the provider's original metadata only on that base entry.
+            base_id = candidate_info.base_model_id if candidate_info else None
+            transport = (all_models.get(base_id) if base_id else None) or candidate
+            if _provider_excludes_tools(transport):
+                continue
 
         if needs_vision:
             caps = ((candidate.get('info') or {}).get('meta') or {}).get('capabilities') or {}
@@ -640,7 +661,11 @@ def _prepare_attempt_form_data(
     # Middleware puts live async MCP sessions and tool handles in metadata.
     # Preserve these request-scoped resources; isolate ordinary mutable payloads.
     metadata = base_form_data.get('metadata')
-    memo = {id(metadata[k]): metadata[k] for k in ('mcp_clients', 'tools') if k in metadata} if isinstance(metadata, dict) else {}
+    memo = (
+        {id(metadata[k]): metadata[k] for k in ('mcp_clients', 'tools') if k in metadata}
+        if isinstance(metadata, dict)
+        else {}
+    )
     attempt = copy.deepcopy(base_form_data, memo)
     attempt['model'] = candidate_model_id
 
