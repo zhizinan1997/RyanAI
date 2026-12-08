@@ -14,7 +14,8 @@ import { GatewayStateStore } from './state.js';
 import type { ConnectionLoadSnapshot } from './gateway.js';
 import type { ConnectionSnapshot } from './types.js';
 
-const DETERMINISTIC_ACCOUNT_ERROR = /(?:already bound|invalid (?:app|credential|secret)|authentication failed|unauthorized|forbidden|credential (?:expired|rejected|revoked))/i;
+const DETERMINISTIC_ACCOUNT_ERROR =
+	/(?:already bound|invalid (?:app|credential|secret)|authentication failed|unauthorized|forbidden|credential (?:expired|rejected|revoked))/i;
 
 export function buildConnectionLoadHeartbeat(
 	loads: Record<string, ConnectionLoadSnapshot>,
@@ -110,9 +111,9 @@ export async function createRuntime(
 		config.adapterMode === 'mock'
 			? new MockAdapter(config, state, gateway)
 			: new OpenClawAdapter(config, state, vault, logger.child('openclaw-adapter'), {
-				coordinator,
-				controlPlane
-			});
+					coordinator,
+					controlPlane
+				});
 	const controlServer = new ControlServer(
 		config,
 		adapter,
@@ -131,12 +132,14 @@ export async function createRuntime(
 	let reconcileTimer: NodeJS.Timeout | undefined;
 	let heartbeatTimer: NodeJS.Timeout | undefined;
 	const accountErrorStreaks = new Map<string, number>();
-	const heartbeatMetrics = async () => buildConnectionLoadHeartbeat(
-		gateway.loadSnapshot(),
-		await adapter.listConnections(),
-		accountErrorStreaks
-	);
-	const sendHeartbeat = async () => controlPlane.heartbeat({ connections: await heartbeatMetrics() });
+	const heartbeatMetrics = async () =>
+		buildConnectionLoadHeartbeat(
+			gateway.loadSnapshot(),
+			await adapter.listConnections(),
+			accountErrorStreaks
+		);
+	const sendHeartbeat = async () =>
+		controlPlane.heartbeat({ connections: await heartbeatMetrics() });
 	return {
 		enabled: true,
 		config,
@@ -164,26 +167,30 @@ export async function createRuntime(
 				if (authoritativeControlPlane) {
 					await sendHeartbeat();
 					reconcileTimer = setInterval(() => {
-						void controlPlane.syncDesiredState(state)
+						void controlPlane
+							.syncDesiredState(state)
 							.then(() => adapter.reconcile?.())
-							.catch((error) => logger.error('Bot gateway desired-state reconcile failed', {
-								error_message: error instanceof Error ? error.message : String(error)
-							}));
+							.catch((error) =>
+								logger.error('Bot gateway desired-state reconcile failed', {
+									error_message: error instanceof Error ? error.message : String(error)
+								})
+							);
 					}, 10_000);
 					reconcileTimer.unref();
 				} else {
-					void controlPlane.registerNode()
+					void controlPlane
+						.registerNode()
 						.then(sendHeartbeat)
 						.catch(() => undefined);
 				}
 				heartbeatTimer = setInterval(() => void sendHeartbeat().catch(() => undefined), 10_000);
 				heartbeatTimer.unref();
 				return port;
-				} catch (error) {
-					await controlServer.stop();
-					await coordinator.stop().catch(() => undefined);
-					await state.close();
-					throw error;
+			} catch (error) {
+				await controlServer.stop();
+				await coordinator.stop().catch(() => undefined);
+				await state.close();
+				throw error;
 			}
 		},
 		async stop() {

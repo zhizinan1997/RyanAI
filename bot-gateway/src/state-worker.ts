@@ -67,7 +67,9 @@ CREATE INDEX IF NOT EXISTS ix_replays_expires_at ON replays (expires_at);
 CREATE INDEX IF NOT EXISTS ix_groups_connection ON groups (connection_id);
 `);
 const connectionColumns = new Set(
-	(db.prepare("PRAGMA table_info('connections')").all() as Array<{ name: string }>).map((row) => row.name)
+	(db.prepare("PRAGMA table_info('connections')").all() as Array<{ name: string }>).map(
+		(row) => row.name
+	)
 );
 if (!connectionColumns.has('assignment_generation')) {
 	db.exec('ALTER TABLE connections ADD COLUMN assignment_generation INTEGER NOT NULL DEFAULT 0');
@@ -96,8 +98,12 @@ const insertConnection = db.prepare(`
 		credentials_configured = excluded.credentials_configured,
 		updated_at = excluded.updated_at
 `);
-const getConnectionStmt = db.prepare(`SELECT ${EMPTY_CONNECTION_COLUMNS} FROM connections WHERE id = ?`);
-const listConnectionsStmt = db.prepare(`SELECT ${EMPTY_CONNECTION_COLUMNS} FROM connections ORDER BY id`);
+const getConnectionStmt = db.prepare(
+	`SELECT ${EMPTY_CONNECTION_COLUMNS} FROM connections WHERE id = ?`
+);
+const listConnectionsStmt = db.prepare(
+	`SELECT ${EMPTY_CONNECTION_COLUMNS} FROM connections ORDER BY id`
+);
 const listGroupsStmt = db.prepare('SELECT * FROM groups ORDER BY last_seen_at DESC');
 const listGroupsFilteredStmt = db.prepare(
 	'SELECT * FROM groups WHERE channel = ?1 AND connection_id = ?2 ORDER BY last_seen_at DESC'
@@ -110,7 +116,9 @@ const deleteGroupsForConnection = db.prepare('DELETE FROM groups WHERE connectio
 const deleteReplaysForConnection = db.prepare(
 	"DELETE FROM replays WHERE event_id LIKE ? ESCAPE '\\' OR event_id LIKE ? ESCAPE '\\'"
 );
-const getReplay = db.prepare('SELECT event_id, state, expires_at, reply_json FROM replays WHERE event_id = ?');
+const getReplay = db.prepare(
+	'SELECT event_id, state, expires_at, reply_json FROM replays WHERE event_id = ?'
+);
 const insertReplay = db.prepare(
 	'INSERT INTO replays (event_id, state, expires_at, reply_json) VALUES (?, ?, ?, ?)'
 );
@@ -217,10 +225,10 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 			nullable(connection.accountLabel),
 			nullable(connection.trustedOwnerExternalId),
 			nullable(connection.shardId),
-				nullable(connection.accountKey),
-				connection.assignmentGeneration ?? 0,
-				boolToInt(connection.credentialsConfigured ?? false),
-				connection.updatedAt
+			nullable(connection.accountKey),
+			connection.assignmentGeneration ?? 0,
+			boolToInt(connection.credentialsConfigured ?? false),
+			connection.updatedAt
 		);
 	},
 	deleteConnection(message) {
@@ -242,7 +250,11 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 			const row = getConnectionStmt.get(id) as Record<string, unknown> | undefined;
 			if (!row) return undefined;
 			const current = rowToConnection(row);
-			const next: ConnectionSnapshot = { ...current, ...patch, updatedAt: new Date().toISOString() };
+			const next: ConnectionSnapshot = {
+				...current,
+				...patch,
+				updatedAt: new Date().toISOString()
+			};
 			insertConnection.run(
 				next.id,
 				next.channel,
@@ -253,10 +265,10 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 				nullable(next.accountLabel),
 				nullable(next.trustedOwnerExternalId),
 				nullable(next.shardId),
-					nullable(next.accountKey),
-					next.assignmentGeneration ?? 0,
-					boolToInt(next.credentialsConfigured ?? false),
-					next.updatedAt
+				nullable(next.accountKey),
+				next.assignmentGeneration ?? 0,
+				boolToInt(next.credentialsConfigured ?? false),
+				next.updatedAt
 			);
 			return next;
 		});
@@ -275,15 +287,17 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 		const existing = getGroupStmt.get(group.channel, group.connectionId, group.groupId) as
 			| Record<string, unknown>
 			| undefined;
-		const enabled = existing ? (existing.enabled === 1 || existing.enabled === true) : group.enabled;
-		db.prepare(`
+		const enabled = existing ? existing.enabled === 1 || existing.enabled === true : group.enabled;
+		db.prepare(
+			`
 			INSERT INTO groups (channel, connection_id, group_id, enabled, name, last_seen_at)
 			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (channel, connection_id, group_id) DO UPDATE SET
 				enabled = ?,
 				name = excluded.name,
 				last_seen_at = excluded.last_seen_at
-		`).run(
+		`
+		).run(
 			group.channel,
 			group.connectionId,
 			group.groupId,
@@ -299,7 +313,9 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 			connectionId: string;
 			groupId: string;
 		};
-		const row = getGroupStmt.get(channel, connectionId, groupId) as Record<string, unknown> | undefined;
+		const row = getGroupStmt.get(channel, connectionId, groupId) as
+			| Record<string, unknown>
+			| undefined;
 		return row ? rowToGroup(row) : undefined;
 	},
 	patchGroup(message) {
@@ -310,7 +326,9 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 			patch: { enabled?: boolean; name?: string };
 		};
 		return transaction(() => {
-			const row = getGroupStmt.get(channel, connectionId, groupId) as Record<string, unknown> | undefined;
+			const row = getGroupStmt.get(channel, connectionId, groupId) as
+				| Record<string, unknown>
+				| undefined;
 			if (!row) return undefined;
 			const next = { ...rowToGroup(row), ...patch };
 			db.prepare(
@@ -322,9 +340,12 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 	listGroups(message) {
 		const filters = (message.filters ?? {}) as { channel?: string; connectionId?: string };
 		if (filters.channel && filters.connectionId) {
-			return (listGroupsFilteredStmt.all(filters.channel, filters.connectionId) as Record<string, unknown>[]).map(
-				rowToGroup
-			);
+			return (
+				listGroupsFilteredStmt.all(filters.channel, filters.connectionId) as Record<
+					string,
+					unknown
+				>[]
+			).map(rowToGroup);
 		}
 		if (filters.channel) {
 			return (
@@ -374,19 +395,17 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 			// rename was interrupted; the receipt makes the migration idempotent.
 			const previous = getMeta.get('migrated_json_checksum') as Record<string, unknown> | undefined;
 			if (previous && String(previous.value) === checksum) return true;
-				if (previous) {
-				throw new Error(
-					'Gateway state file checksum differs from the recorded migration receipt'
-				);
-				}
-				const existingCounts = {
-					replays: (db.prepare('SELECT COUNT(*) AS n FROM replays').get() as { n: number }).n,
-					connections: (db.prepare('SELECT COUNT(*) AS n FROM connections').get() as { n: number }).n,
-					groups: (db.prepare('SELECT COUNT(*) AS n FROM groups').get() as { n: number }).n
-				};
-				if (existingCounts.replays || existingCounts.connections || existingCounts.groups) {
-					throw new Error('Gateway state JSON can only be imported into an empty SQLite store');
-				}
+			if (previous) {
+				throw new Error('Gateway state file checksum differs from the recorded migration receipt');
+			}
+			const existingCounts = {
+				replays: (db.prepare('SELECT COUNT(*) AS n FROM replays').get() as { n: number }).n,
+				connections: (db.prepare('SELECT COUNT(*) AS n FROM connections').get() as { n: number }).n,
+				groups: (db.prepare('SELECT COUNT(*) AS n FROM groups').get() as { n: number }).n
+			};
+			if (existingCounts.replays || existingCounts.connections || existingCounts.groups) {
+				throw new Error('Gateway state JSON can only be imported into an empty SQLite store');
+			}
 			for (const connection of Object.values(connections)) {
 				insertConnection.run(
 					connection.id,
@@ -398,10 +417,10 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 					nullable(connection.accountLabel),
 					nullable(connection.trustedOwnerExternalId),
 					nullable(connection.shardId),
-						nullable(connection.accountKey),
-						connection.assignmentGeneration ?? 0,
-						boolToInt(connection.credentialsConfigured ?? false),
-						connection.updatedAt
+					nullable(connection.accountKey),
+					connection.assignmentGeneration ?? 0,
+					boolToInt(connection.credentialsConfigured ?? false),
+					connection.updatedAt
 				);
 			}
 			for (const group of Object.values(groups)) {
@@ -422,9 +441,7 @@ const handlers: Record<string, (message: InboundMessage) => unknown> = {
 					record.state === 'completed' ? 'completed' : 'processing',
 					record.expiresAt,
 					'reply' in record && record.reply !== undefined
-						? stringifyReply(
-								record.reply as Pick<GatewayReply, 'chunks' | 'isError' | 'reason'>
-							)
+						? stringifyReply(record.reply as Pick<GatewayReply, 'chunks' | 'isError' | 'reason'>)
 						: null
 				);
 			}

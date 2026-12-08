@@ -96,8 +96,7 @@ test('RyanAI bridge claims global reply_dispatch before any OpenClaw model hook'
 test('RyanAI bridge sends signed bot media links as structured attachments', async () => {
 	const handlers = new Map<string, (...args: any[]) => Promise<unknown> | unknown>();
 	const queuedPayloads: Array<{ text?: string; mediaUrl?: string; isError?: boolean }> = [];
-	const mediaUrl =
-		'https://chat.zhizinan.top/api/v1/internal/bot-gateway/media/signed-media-token';
+	const mediaUrl = 'https://chat.zhizinan.top/api/v1/internal/bot-gateway/media/signed-media-token';
 
 	registerRyanAiBridge(
 		{
@@ -140,11 +139,7 @@ test('RyanAI bridge sends signed bot media links as structured attachments', asy
 		},
 		{
 			dispatcher: {
-				sendFinalReply(payload: {
-					text?: string;
-					mediaUrl?: string;
-					isError?: boolean;
-				}): boolean {
+				sendFinalReply(payload: { text?: string; mediaUrl?: string; isError?: boolean }): boolean {
 					queuedPayloads.push(payload);
 					return true;
 				},

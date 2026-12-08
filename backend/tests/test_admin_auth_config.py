@@ -40,4 +40,3 @@ class AdminAuthConfigRegressionTests(IsolatedAsyncioTestCase):
         self.assertIn('AI_ERROR_EMAIL_RECIPIENT_MODE', fields)
         self.assertIn('SMTP_HOST', fields)
         self.assertIn('SMTP_PASSWORD', fields)
-

@@ -224,8 +224,7 @@ def get_user_facing_error(category: str, error_text: str = '') -> str:
             '请减少附件数量、压缩图片，或新建对话后重试。'
         ),
         'image_too_large': (
-            '本次发送的图片尺寸过大，模型无法处理。请将图片压缩到约 2000 像素以内'
-            '（或减少图片数量）后重试。'
+            '本次发送的图片尺寸过大，模型无法处理。请将图片压缩到约 2000 像素以内（或减少图片数量）后重试。'
         ),
         'too_many_attachments': '一次对话发送的附件数量超出上限。请减少附件数量，分几次发送后重试。',
         'unprocessable_request': (
@@ -370,7 +369,7 @@ def _render_detail_rows(rows: list[tuple[str, object]]) -> str:
     for index, (label, value) in enumerate(rows):
         border = '' if index == len(rows) - 1 else 'border-bottom:1px solid #edf2f7;'
         parts.append(
-            f'''
+            f"""
             <tr>
               <td style="padding:12px 0;{border}width:34%;vertical-align:top;font-size:12px;font-weight:700;letter-spacing:0.02em;color:#64748b;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;">
                 {html.escape(str(label))}
@@ -378,7 +377,7 @@ def _render_detail_rows(rows: list[tuple[str, object]]) -> str:
               <td style="padding:12px 0;{border}vertical-align:top;font-size:13px;line-height:1.55;color:#0f172a;word-break:break-word;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;">
                 {html.escape(str(value if value not in (None, '') else '未知'))}
               </td>
-            </tr>'''
+            </tr>"""
         )
     return ''.join(parts)
 
@@ -410,7 +409,7 @@ def _render_email_shell(
             </tr>
           </table>'''
 
-    return f'''<!DOCTYPE html>
+    return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -479,7 +478,7 @@ def _render_email_shell(
     </tr>
   </table>
 </body>
-</html>'''
+</html>"""
 
 
 def _admin_email_body(context: dict, repeated_count: int) -> str:
@@ -500,7 +499,7 @@ def _admin_email_body(context: dict, repeated_count: int) -> str:
         ('上一冷却窗口重复次数', repeated_count),
     ]
     error_text = html.escape(str(context.get('error') or '无'))
-    body_html = f'''
+    body_html = f"""
       <p style="margin:0 0 18px 0;font-size:14px;line-height:1.7;color:#334155;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;">
         检测到一次 AI 回答失败。以下为脱敏后的运维信息，便于定位与处理。
       </p>
@@ -516,11 +515,11 @@ def _admin_email_body(context: dict, repeated_count: int) -> str:
       <p style="margin:0 0 18px 0;font-size:12px;line-height:1.6;color:#94a3b8;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;">
         隐私说明：本通知未包含用户提问正文、历史对话、上传文件内容或 AI 已生成内容。
       </p>
-    '''
+    """
     return _render_email_shell(
         badge='ADMIN ALERT',
         title='AI 回答异常告警',
-        subtitle=f"事件 {context.get('incident_id') or ''} · {_category_label(context.get('category'))}",
+        subtitle=f'事件 {context.get("incident_id") or ""} · {_category_label(context.get("category"))}',
         body_html=body_html,
         cta_url=str(context.get('chat_link') or ''),
         cta_label='打开相关会话',
@@ -537,7 +536,7 @@ def _user_email_body(context: dict) -> str:
         ('模型', context.get('model') or '未知'),
         ('说明', context.get('user_message') or 'AI 未能完成本次回答，请稍后重试。'),
     ]
-    body_html = f'''
+    body_html = f"""
       <p style="margin:0 0 12px 0;font-size:14px;line-height:1.7;color:#334155;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;">
         {greeting}
       </p>
@@ -550,7 +549,7 @@ def _user_email_body(context: dict) -> str:
       <p style="margin:0 0 18px 0;font-size:12px;line-height:1.6;color:#94a3b8;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;">
         如问题持续出现，请联系管理员并提供上方异常编号。本通知未包含您的提问正文、历史对话、上传文件内容或 AI 已生成内容。
       </p>
-    '''
+    """
     return _render_email_shell(
         badge='USER NOTICE',
         title='AI 回答失败通知',
@@ -565,8 +564,6 @@ def _user_email_body(context: dict) -> str:
 # Keep the old name as an alias for any external/test callers.
 def _email_body(context: dict, repeated_count: int) -> str:
     return _admin_email_body(context, repeated_count)
-
-
 
 
 async def _send_notification(receiver: str, subject: str, body: str, incident_id: str) -> None:

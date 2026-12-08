@@ -216,7 +216,9 @@ class BotGatewayRebalanceApplyTests(IsolatedAsyncioTestCase):
             patch.object(gateway_router, 'BOT_GATEWAY_SCHEDULER_MODE', 'auto'),
             patch.object(gateway_router.BotGateway, 'list_connections', AsyncMock(return_value=[item])),
             patch.object(gateway_router.BotGateway, 'list_control_operations', AsyncMock(return_value=[])),
-            patch.object(gateway_router.BotGateway, 'apply_shard_assignments', AsyncMock(return_value=[moved])) as apply,
+            patch.object(
+                gateway_router.BotGateway, 'apply_shard_assignments', AsyncMock(return_value=[moved])
+            ) as apply,
             patch.object(
                 gateway_router.BotGateway,
                 'record_control_operation',

@@ -662,13 +662,13 @@ export async function normalizeMessageHook(
 		ctx.runId ||
 		event.runId;
 	const eventId = normalizedEventId(rawEventId, [
-			channel,
-			event.accountId || ctx.accountId,
-			conversationId,
-			senderId,
-			occurredAt,
-			event.content
-		]);
+		channel,
+		event.accountId || ctx.accountId,
+		conversationId,
+		senderId,
+		occurredAt,
+		event.content
+	]);
 	const conversationName =
 		text(bridge.conversation_name) || text(metadata.channelName) || text(facts.chat.name);
 	const senderName =
@@ -678,7 +678,10 @@ export async function normalizeMessageHook(
 		text(facts.sender.name);
 	const routing = resolveEventRouting(
 		channel,
-		text(event.accountId) || text(ctx.accountId) || text(metadata.accountId) || text(bridge.account_id),
+		text(event.accountId) ||
+			text(ctx.accountId) ||
+			text(metadata.accountId) ||
+			text(bridge.account_id),
 		bridge
 	);
 

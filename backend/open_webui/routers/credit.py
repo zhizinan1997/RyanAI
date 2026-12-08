@@ -91,6 +91,8 @@ async def get_model_price(request: Request, user: UserModel = Depends(get_admin_
         for model in await get_all_models(request, user)
         if model.get('info') and not model.get('info', {}).get('base_model_id')
     }
+
+
 @router.put('/models/price')
 async def update_model_price(form_data: dict[str, dict], _: UserModel = Depends(get_admin_user)):
     for model_id, price in form_data.items():
@@ -321,6 +323,8 @@ def _usage_summary_from_credit_logs(user_id: str, start_time: int, end_time: int
         'total_tokens': total_tokens,
         'credit_used': float(credit_used),
     }
+
+
 async def _legacy_usage_summary_by_user(
     user_id: str,
     start_time: int,
@@ -370,6 +374,8 @@ async def _legacy_usage_summary_by_user(
         'conversation_count': conversation_count,
         'credit_used': float(credit_used),
     }
+
+
 @router.get('/my/usage-summary', response_model=MyUsageSummaryResponse)
 async def get_my_usage_summary(user: UserModel = Depends(get_verified_user)):
     credit = Credits.init_credit_by_user_id(user.id)

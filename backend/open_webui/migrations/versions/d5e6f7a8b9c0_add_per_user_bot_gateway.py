@@ -24,8 +24,7 @@ def upgrade() -> None:
         with op.batch_alter_table('bot_gateway_connection') as batch_op:
             batch_op.add_column(sa.Column('owner_user_id', sa.String(), nullable=True))
             batch_op.create_foreign_key(
-                'fk_bot_gateway_connection_owner_user', 'user',
-                ['owner_user_id'], ['id'], ondelete='CASCADE'
+                'fk_bot_gateway_connection_owner_user', 'user', ['owner_user_id'], ['id'], ondelete='CASCADE'
             )
 
     if 'bot_gateway_user_setting' not in tables:
@@ -55,8 +54,14 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['actor_user_id'], ['user.id'], ondelete='SET NULL'),
             sa.PrimaryKeyConstraint('id'),
         )
-        op.create_index('ix_bot_gateway_binding_history_user_created', 'bot_gateway_binding_history', ['user_id', 'created_at'])
-        op.create_index('ix_bot_gateway_binding_history_connection_created', 'bot_gateway_binding_history', ['connection_id', 'created_at'])
+        op.create_index(
+            'ix_bot_gateway_binding_history_user_created', 'bot_gateway_binding_history', ['user_id', 'created_at']
+        )
+        op.create_index(
+            'ix_bot_gateway_binding_history_connection_created',
+            'bot_gateway_binding_history',
+            ['connection_id', 'created_at'],
+        )
 
 
 def downgrade() -> None:

@@ -157,7 +157,9 @@ class BotGatewayDatabaseTests(IsolatedAsyncioTestCase):
         self.assertEqual(connections[0].id, connections[1].id)
         async with self.sessions() as session:
             count = await session.scalar(
-                select(func.count()).select_from(BotGatewayConnection).where(
+                select(func.count())
+                .select_from(BotGatewayConnection)
+                .where(
                     BotGatewayConnection.owner_user_id == 'user-1',
                     BotGatewayConnection.channel == 'wechat',
                 )
@@ -396,33 +398,58 @@ class BotGatewayDatabaseTests(IsolatedAsyncioTestCase):
             session.add_all(
                 [
                     Chat(
-                        id='qq-chat-1', user_id='user-1', title='old', chat={'title': 'old'},
+                        id='qq-chat-1',
+                        user_id='user-1',
+                        title='old',
+                        chat={'title': 'old'},
                         meta={'source': 'bot_gateway', 'channel': 'qq'},
-                        created_at=day_start + 1, updated_at=day_start + 1,
+                        created_at=day_start + 1,
+                        updated_at=day_start + 1,
                     ),
                     Chat(
-                        id='qq-chat-2', user_id='user-1', title='old', chat={'title': 'old'},
+                        id='qq-chat-2',
+                        user_id='user-1',
+                        title='old',
+                        chat={'title': 'old'},
                         meta={'source': 'bot_gateway', 'channel': 'qq'},
-                        created_at=day_start + 2, updated_at=day_start + 2,
+                        created_at=day_start + 2,
+                        updated_at=day_start + 2,
                     ),
                     Chat(
-                        id='wechat-chat-1', user_id='user-1', title='old', chat={'title': 'old'},
+                        id='wechat-chat-1',
+                        user_id='user-1',
+                        title='old',
+                        chat={'title': 'old'},
                         meta={'source': 'bot_gateway', 'channel': 'wechat'},
-                        created_at=day_start + 3, updated_at=day_start + 3,
+                        created_at=day_start + 3,
+                        updated_at=day_start + 3,
                     ),
                     Chat(
-                        id='other-user-chat', user_id='user-2', title='old', chat={'title': 'old'},
+                        id='other-user-chat',
+                        user_id='user-2',
+                        title='old',
+                        chat={'title': 'old'},
                         meta={'source': 'bot_gateway', 'channel': 'qq'},
-                        created_at=day_start + 4, updated_at=day_start + 4,
+                        created_at=day_start + 4,
+                        updated_at=day_start + 4,
                     ),
                     Chat(
-                        id='previous-day-chat', user_id='user-1', title='old', chat={'title': 'old'},
+                        id='previous-day-chat',
+                        user_id='user-1',
+                        title='old',
+                        chat={'title': 'old'},
                         meta={'source': 'bot_gateway', 'channel': 'qq'},
-                        created_at=day_start - 1, updated_at=day_start - 1,
+                        created_at=day_start - 1,
+                        updated_at=day_start - 1,
                     ),
                     Chat(
-                        id='normal-chat', user_id='user-1', title='normal', chat={'title': 'normal'},
-                        meta={}, created_at=day_start + 5, updated_at=day_start + 5,
+                        id='normal-chat',
+                        user_id='user-1',
+                        title='normal',
+                        chat={'title': 'normal'},
+                        meta={},
+                        created_at=day_start + 5,
+                        updated_at=day_start + 5,
                     ),
                 ]
             )
@@ -443,11 +470,13 @@ class BotGatewayDatabaseTests(IsolatedAsyncioTestCase):
             session.add_all(
                 [
                     Chat(
-                        id=f'qq-chat-{index}', user_id='user-1',
+                        id=f'qq-chat-{index}',
+                        user_id='user-1',
                         title=f'🤖QQ-20260811-{index:03d}',
                         chat={'title': f'🤖QQ-20260811-{index:03d}'},
                         meta={'source': 'bot_gateway', 'channel': 'qq'},
-                        created_at=day_start + index, updated_at=day_start + index,
+                        created_at=day_start + index,
+                        updated_at=day_start + index,
                     )
                     for index in (1, 2, 3)
                 ]
@@ -624,11 +653,7 @@ class BotGatewayRouterSemanticsTests(IsolatedAsyncioTestCase):
         ):
             media_url = self.gateway_router._media_url('file-id', 'user-id')
 
-        self.assertTrue(
-            media_url.startswith(
-                'https://chat.example.test/api/v1/internal/bot-gateway/media/'
-            )
-        )
+        self.assertTrue(media_url.startswith('https://chat.example.test/api/v1/internal/bot-gateway/media/'))
 
     def test_bot_commands_accept_chinese_aliases_and_arguments(self):
         cases = {
@@ -683,9 +708,7 @@ class BotGatewayRouterSemanticsTests(IsolatedAsyncioTestCase):
             'bind_with_code',
             AsyncMock(return_value=SimpleNamespace(is_new_binding=True)),
         ):
-            reply = await self.gateway_router._handle_command(
-                SimpleNamespace(), event, None, 'bind', 'ABC123'
-            )
+            reply = await self.gateway_router._handle_command(SimpleNamespace(), event, None, 'bind', 'ABC123')
 
         self.assertIsInstance(reply, list)
         self.assertEqual(len(reply), 3)
@@ -701,9 +724,7 @@ class BotGatewayRouterSemanticsTests(IsolatedAsyncioTestCase):
             'bind_with_code',
             AsyncMock(return_value=SimpleNamespace(is_new_binding=False)),
         ):
-            rebound_reply = await self.gateway_router._handle_command(
-                SimpleNamespace(), event, None, 'bind', 'NEW456'
-            )
+            rebound_reply = await self.gateway_router._handle_command(SimpleNamespace(), event, None, 'bind', 'NEW456')
 
         self.assertEqual(rebound_reply, reply)
 
@@ -743,12 +764,8 @@ class BotGatewayRouterSemanticsTests(IsolatedAsyncioTestCase):
             ) as history_entries,
             patch.object(self.gateway_router.BotGateway, 'update_conversation', AsyncMock()) as update_conversation,
         ):
-            history = await self.gateway_router._handle_command(
-                SimpleNamespace(), event, binding, 'history', None
-            )
-            switched = await self.gateway_router._handle_command(
-                SimpleNamespace(), event, binding, 'conversation', '1'
-            )
+            history = await self.gateway_router._handle_command(SimpleNamespace(), event, binding, 'history', None)
+            switched = await self.gateway_router._handle_command(SimpleNamespace(), event, binding, 'conversation', '1')
 
         self.assertIn('1. 🤖微信-20260811-001', history)
         self.assertNotIn('conversation-long-opaque-id', history)
@@ -1056,10 +1073,14 @@ class BotGatewayRouterSemanticsTests(IsolatedAsyncioTestCase):
             created_at=now,
             updated_at=now,
         )
-        clear_credentials = AsyncMock(return_value=connection.model_copy(update={
-            'status': 'logged_out',
-            'credentials_configured': False,
-        }))
+        clear_credentials = AsyncMock(
+            return_value=connection.model_copy(
+                update={
+                    'status': 'logged_out',
+                    'credentials_configured': False,
+                }
+            )
+        )
         with (
             patch.object(self.gateway_router, '_get_connection_or_404', AsyncMock(return_value=connection)),
             patch.object(
@@ -1101,9 +1122,7 @@ class BotGatewayRouterSemanticsTests(IsolatedAsyncioTestCase):
             ),
             patch.object(self.gateway_router.BotGateway, 'delete_owned_connection', delete_connection),
         ):
-            response = await self.gateway_router.logout_user_bot(
-                'qq', user=SimpleNamespace(id='user-1')
-            )
+            response = await self.gateway_router.logout_user_bot('qq', user=SimpleNamespace(id='user-1'))
 
         self.assertEqual(response.status_code, 204)
         delete_connection.assert_awaited_once_with('bot-qq-user-1', 'user-1')

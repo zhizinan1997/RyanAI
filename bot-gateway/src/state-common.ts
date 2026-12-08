@@ -90,9 +90,7 @@ export function parseReplyJson(
 	}
 }
 
-export function stringifyReply(
-	reply: Pick<GatewayReply, 'chunks' | 'isError' | 'reason'>
-): string {
+export function stringifyReply(reply: Pick<GatewayReply, 'chunks' | 'isError' | 'reason'>): string {
 	return JSON.stringify({ chunks: reply.chunks, isError: reply.isError, reason: reply.reason });
 }
 

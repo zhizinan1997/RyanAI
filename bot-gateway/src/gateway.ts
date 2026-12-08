@@ -131,7 +131,9 @@ export class RyanAiGateway {
 			const replayKey = eventKey(event);
 			const claim = await this.state.claimEvent(replayKey);
 			if (claim.status === 'completed') {
-				this.metrics.inc('bot_gateway_events_replayed_total', { connection_id: event.connectionId });
+				this.metrics.inc('bot_gateway_events_replayed_total', {
+					connection_id: event.connectionId
+				});
 				return {
 					handled: true,
 					eventId: event.eventId,
@@ -189,21 +191,18 @@ export class RyanAiGateway {
 			return this.safeError(input.eventId || 'unknown', input.channel, false);
 		} finally {
 			if (loadEvent) {
-				this.recordLoad(
-					loadEvent,
-					(Date.now() - startedAt) / 1_000,
-					accountError
-				);
+				this.recordLoad(loadEvent, (Date.now() - startedAt) / 1_000, accountError);
 			}
-			this.metrics.observe(
-				'bot_gateway_event_duration_seconds',
-				(Date.now() - startedAt) / 1_000,
-				{ connection_id: input.connectionId || 'unknown' }
-			);
+			this.metrics.observe('bot_gateway_event_duration_seconds', (Date.now() - startedAt) / 1_000, {
+				connection_id: input.connectionId || 'unknown'
+			});
 		}
 	}
 
-	private async handleClaimedSerial(event: GatewayInboundEvent, replayKey: string): Promise<GatewayReply> {
+	private async handleClaimedSerial(
+		event: GatewayInboundEvent,
+		replayKey: string
+	): Promise<GatewayReply> {
 		if (event.conversation.type === 'group') {
 			await this.state.upsertGroup({
 				channel: event.channel,
@@ -223,7 +222,8 @@ export class RyanAiGateway {
 
 		if (
 			event.conversation.type === 'group' &&
-			!(await this.state.getGroup(event.channel, event.connectionId, event.conversation.id))?.enabled
+			!(await this.state.getGroup(event.channel, event.connectionId, event.conversation.id))
+				?.enabled
 		) {
 			const ignored = this.ignored(event.eventId);
 			await this.state.completeEvent(replayKey, ignored);
@@ -252,11 +252,7 @@ export class RyanAiGateway {
 				};
 			}
 		} catch (error) {
-			if (
-				error instanceof RyanAiTransportError &&
-				error.code === 'stale_fence' &&
-				event.shardId
-			) {
+			if (error instanceof RyanAiTransportError && error.code === 'stale_fence' && event.shardId) {
 				reply = this.ignored(event.eventId);
 				await this.state.completeEvent(replayKey, reply);
 				await this.staleFenceHandler?.(event.shardId).catch((fenceError) =>
@@ -289,9 +285,9 @@ export class RyanAiGateway {
 	}
 
 	private eventPayloadBytes(event: GatewayInboundEvent): number {
-		return Buffer.byteLength(event.message.text, 'utf8') + event.attachments.reduce(
-			(total, attachment) => total + attachment.bytes.length,
-			0
+		return (
+			Buffer.byteLength(event.message.text, 'utf8') +
+			event.attachments.reduce((total, attachment) => total + attachment.bytes.length, 0)
 		);
 	}
 
@@ -312,10 +308,9 @@ export class RyanAiGateway {
 			errorTimes: []
 		};
 		this.decayLoad(state, now);
-		const attachmentMib = event.attachments.reduce(
-			(total, attachment) => total + attachment.bytes.length,
-			0
-		) / (1024 * 1024);
+		const attachmentMib =
+			event.attachments.reduce((total, attachment) => total + attachment.bytes.length, 0) /
+			(1024 * 1024);
 		state.events5m += 1;
 		state.events30m += 1;
 		state.processing5m += processingSeconds;

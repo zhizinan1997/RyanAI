@@ -48,10 +48,16 @@ import {
 interface OpenClawHostController {
 	isRunning(): boolean;
 	healthDetail(): string;
-	start(credentials: OpenClawCredentialSet, channelEnabled: Record<Channel, boolean>): Promise<void>;
+	start(
+		credentials: OpenClawCredentialSet,
+		channelEnabled: Record<Channel, boolean>
+	): Promise<void>;
 	stop(): Promise<void>;
 	clearCredentials?(): Promise<void>;
-	restart(credentials?: OpenClawCredentialSet, channelEnabled?: Record<Channel, boolean>): Promise<void>;
+	restart(
+		credentials?: OpenClawCredentialSet,
+		channelEnabled?: Record<Channel, boolean>
+	): Promise<void>;
 	status(channel: Channel, accountKey?: string): Promise<OpenClawAccountStatus>;
 	onUnexpectedExit?(handler: (event: OpenClawExitEvent) => void): void;
 }
@@ -110,7 +116,11 @@ export interface OpenClawAdapterDependencies {
 	shardMaxWaitMs?: number;
 }
 
-function text(value: Record<string, unknown>, keys: readonly string[], max: number): string | undefined {
+function text(
+	value: Record<string, unknown>,
+	keys: readonly string[],
+	max: number
+): string | undefined {
 	for (const key of keys) {
 		const candidate = value[key];
 		if (typeof candidate === 'string' && candidate.trim()) return candidate.trim().slice(0, max);
@@ -148,7 +158,12 @@ function sameShardMembers(
 		JSON.stringify([
 			member.connectionId,
 			member.wechat
-				? [member.wechat.accountId, member.wechat.botToken, member.wechat.baseUrl, member.wechat.userId]
+				? [
+						member.wechat.accountId,
+						member.wechat.botToken,
+						member.wechat.baseUrl,
+						member.wechat.userId
+					]
 				: null,
 			member.qq ? [member.qq.appId, member.qq.appSecret, member.qq.userOpenid] : null
 		]);
@@ -259,15 +274,18 @@ export class OpenClawAdapter implements ChannelAdapter {
 		this.startWeixinLogin = dependencies.startWeixinLogin || startWeixinOfficialLogin;
 		this.startQqLogin = dependencies.startQqLogin || startQqOfficialLogin;
 		this.createShardHost =
-			dependencies.createShardHost ||
-			((config, logger) => new OpenClawHost(config, logger));
+			dependencies.createShardHost || ((config, logger) => new OpenClawHost(config, logger));
 		this.legacyHostMode = Boolean(dependencies.host);
 		this.coordinator = dependencies.coordinator ?? createCoordinator(config, logger);
 		this.controlPlane = dependencies.controlPlane;
 		this.shardDebounceMs = Math.max(0, dependencies.shardDebounceMs ?? 2_000);
 		this.shardMaxWaitMs = Math.max(this.shardDebounceMs, dependencies.shardMaxWaitMs ?? 10_000);
 		// The injected host remains supported for the existing adapter fixture.
-		if (dependencies.host) this.runtimes.set('__legacy_host__', { snapshot: {} as ConnectionSnapshot, host: dependencies.host });
+		if (dependencies.host)
+			this.runtimes.set('__legacy_host__', {
+				snapshot: {} as ConnectionSnapshot,
+				host: dependencies.host
+			});
 	}
 
 	/** Shared shards replace one-process-per-connection when enabled. */
@@ -275,7 +293,7 @@ export class OpenClawAdapter implements ChannelAdapter {
 		return this.config.openClawTopology === 'shared' && !this.legacyHostMode;
 	}
 
-async start(): Promise<void> {
+	async start(): Promise<void> {
 		await this.serialize(async () => {
 			if (this.started) throw new AdapterError('OpenClaw adapter is already started');
 			const existing = await this.state.listConnections();
@@ -284,7 +302,15 @@ async start(): Promise<void> {
 			for (const channel of this.legacyHostMode ? this.config.enabledChannels : []) {
 				const id = `${channel}-default`;
 				if (!existing.some((entry) => entry.id === id)) {
-					await this.state.upsertConnection({ id, channel, ownerUserId: 'legacy', enabled: true, status: 'logged_out', updatedAt: new Date().toISOString(), detail: 'Legacy compatibility connection' });
+					await this.state.upsertConnection({
+						id,
+						channel,
+						ownerUserId: 'legacy',
+						enabled: true,
+						status: 'logged_out',
+						updatedAt: new Date().toISOString(),
+						detail: 'Legacy compatibility connection'
+					});
 				}
 			}
 			const legacy = this.runtimes.get('__legacy_host__');
@@ -300,7 +326,10 @@ async start(): Promise<void> {
 						if (credential) credentials.wechat = credential;
 					}
 				}
-				await legacy.host.start(credentials, { wechat: this.config.enabledChannels.has('wechat'), qq: this.config.enabledChannels.has('qq') });
+				await legacy.host.start(credentials, {
+					wechat: this.config.enabledChannels.has('wechat'),
+					qq: this.config.enabledChannels.has('qq')
+				});
 			}
 			this.started = true;
 			try {
@@ -387,7 +416,7 @@ async start(): Promise<void> {
 		for (const [shardId, host] of this.shardHosts) {
 			const lease = this.shardLeases.get(shardId);
 			const supervisor = await this.supervisorState(shardId);
-			const processSnapshot = await host.processSnapshot?.() ?? {};
+			const processSnapshot = (await host.processSnapshot?.()) ?? {};
 			shards.push({
 				shard_id: shardId,
 				running: host.isRunning(),
@@ -399,9 +428,8 @@ async start(): Promise<void> {
 				assignment_generation: lease?.assignmentGeneration ?? null,
 				lease_expires_at: lease && Number.isFinite(lease.expiresAt) ? lease.expiresAt : null,
 				restart_count: supervisor.failures.length,
-				circuit_state: supervisor.openUntil > Date.now()
-					? 'open'
-					: supervisor.halfOpen ? 'half_open' : 'closed',
+				circuit_state:
+					supervisor.openUntil > Date.now() ? 'open' : supervisor.halfOpen ? 'half_open' : 'closed',
 				next_retry_at: supervisor.nextRetryAt || null
 			});
 		}
@@ -448,8 +476,13 @@ async start(): Promise<void> {
 
 	health(): AdapterHealth {
 		const active = [...this.runtimes.values()].filter((entry) => entry.snapshot.id);
-		const ready = this.started && active.every((entry) => !entry.credentials || entry.host.isRunning());
-		return { mode: this.mode, ready, detail: ready ? this.detail : 'One or more OpenClaw connection hosts are not running' };
+		const ready =
+			this.started && active.every((entry) => !entry.credentials || entry.host.isRunning());
+		return {
+			mode: this.mode,
+			ready,
+			detail: ready ? this.detail : 'One or more OpenClaw connection hosts are not running'
+		};
 	}
 
 	async listConnections(): Promise<ConnectionSnapshot[]> {
@@ -457,13 +490,18 @@ async start(): Promise<void> {
 	}
 
 	async createConnection(input: CreateConnectionInput): Promise<ConnectionSnapshot> {
-		if (input.channel !== 'wechat' && input.channel !== 'qq') throw new AdapterError('invalid_channel', 400);
+		if (input.channel !== 'wechat' && input.channel !== 'qq')
+			throw new AdapterError('invalid_channel', 400);
 		const ownerUserId = validOwner(input.ownerUserId);
 		const id = validId(input.id || `${input.channel}-${cryptoRandomId()}`);
 		return this.serializeConnection(id, async () => {
-			if (await this.state.getConnection(id)) throw new AdapterError('connection_already_exists', 409);
+			if (await this.state.getConnection(id))
+				throw new AdapterError('connection_already_exists', 409);
 			const snapshot: ConnectionSnapshot = {
-				id, channel: input.channel, ownerUserId, enabled: input.enabled !== false,
+				id,
+				channel: input.channel,
+				ownerUserId,
+				enabled: input.enabled !== false,
 				status: input.enabled === false ? 'disabled' : 'logged_out',
 				updatedAt: new Date().toISOString(),
 				detail: 'Connection created; credentials/login are not configured',
@@ -504,7 +542,14 @@ async start(): Promise<void> {
 	async patchConnection(connectionId: string, enabled: boolean): Promise<ConnectionSnapshot> {
 		return this.serializeConnection(connectionId, async () => {
 			const runtime = await this.runtimeFor(connectionId);
-			runtime.snapshot = await this.state.patchConnection(connectionId, { enabled, status: enabled ? (runtime.snapshot.status === 'disabled' ? 'logged_out' : runtime.snapshot.status) : 'disabled' }) as ConnectionSnapshot;
+			runtime.snapshot = (await this.state.patchConnection(connectionId, {
+				enabled,
+				status: enabled
+					? runtime.snapshot.status === 'disabled'
+						? 'logged_out'
+						: runtime.snapshot.status
+					: 'disabled'
+			})) as ConnectionSnapshot;
 			try {
 				if (enabled) {
 					if (runtime.credentials) {
@@ -512,7 +557,11 @@ async start(): Promise<void> {
 						await this.refresh(runtime);
 					} else {
 						if (runtime.host.isRunning()) await runtime.host.stop();
-						runtime.snapshot = await this.setStatus(runtime, 'logged_out', 'Credentials are not configured');
+						runtime.snapshot = await this.setStatus(
+							runtime,
+							'logged_out',
+							'Credentials are not configured'
+						);
 					}
 				} else {
 					const pending = runtime.pending;
@@ -522,7 +571,10 @@ async start(): Promise<void> {
 					if (runtime.host.isRunning()) await runtime.host.stop();
 				}
 			} catch (error) {
-				this.logger.error('Per-connection state change failed', { connection_id: connectionId, ...safeErrorFields(error) });
+				this.logger.error('Per-connection state change failed', {
+					connection_id: connectionId,
+					...safeErrorFields(error)
+				});
 				throw new AdapterError('openclaw_restart_failed');
 			}
 			return structuredClone(runtime.snapshot);
@@ -557,16 +609,34 @@ async start(): Promise<void> {
 			// The WeChat QR flow writes its session bookkeeping into the state dir
 			// that will host the account, so the shard must be assigned up front.
 			if (this.sharedTopology) await this.ensureShardAssigned(runtime);
-			const pending = runtime.snapshot.channel === 'wechat'
-				? await this.startWeixinLogin(await this.connectionConfig(runtime.snapshot), this.logger, parseWeixinCredential(await this.vault.get(connectionId)), connectionId)
-				: await this.startQqLogin(this.logger, connectionId);
+			const pending =
+				runtime.snapshot.channel === 'wechat'
+					? await this.startWeixinLogin(
+							await this.connectionConfig(runtime.snapshot),
+							this.logger,
+							parseWeixinCredential(await this.vault.get(connectionId)),
+							connectionId
+						)
+					: await this.startQqLogin(this.logger, connectionId);
 			runtime.pending = pending;
 			runtime.qrCode = structuredClone(pending.qrCode);
-			runtime.snapshot = await this.setStatus(runtime, 'awaiting_scan', 'Waiting for official QR confirmation');
-			pending.completion.then(
-				(credential) => this.serializeConnection(connectionId, () => this.completeLogin(runtime, pending, credential)),
-				(error) => this.serializeConnection(connectionId, () => this.failLogin(runtime, pending, error))
-			).catch((error) => this.logger.error('QR completion handler failed', safeErrorFields(error)));
+			runtime.snapshot = await this.setStatus(
+				runtime,
+				'awaiting_scan',
+				'Waiting for official QR confirmation'
+			);
+			pending.completion
+				.then(
+					(credential) =>
+						this.serializeConnection(connectionId, () =>
+							this.completeLogin(runtime, pending, credential)
+						),
+					(error) =>
+						this.serializeConnection(connectionId, () => this.failLogin(runtime, pending, error))
+				)
+				.catch((error) =>
+					this.logger.error('QR completion handler failed', safeErrorFields(error))
+				);
 			return structuredClone(runtime.snapshot);
 		});
 	}
@@ -577,8 +647,10 @@ async start(): Promise<void> {
 			if (!runtime.snapshot.enabled) throw new AdapterError('connection_disabled', 409);
 			this.clearRetry(runtime);
 			const raw = await this.vault.get(connectionId);
-			runtime.credentials = runtime.snapshot.channel === 'qq' ? parseQqCredential(raw) : parseWeixinCredential(raw);
-			if (!(await this.ensureAccountRegistration(runtime))) return structuredClone(runtime.snapshot);
+			runtime.credentials =
+				runtime.snapshot.channel === 'qq' ? parseQqCredential(raw) : parseWeixinCredential(raw);
+			if (!(await this.ensureAccountRegistration(runtime)))
+				return structuredClone(runtime.snapshot);
 			await this.restartRuntime(runtime);
 			return structuredClone(runtime.snapshot);
 		});
@@ -624,13 +696,18 @@ async start(): Promise<void> {
 				await runtime.host.restart({}, this.channelFlags(runtime.snapshot));
 				await runtime.host.stop();
 			}
-			return this.setStatus(runtime, runtime.snapshot.enabled ? 'logged_out' : 'disabled', 'Official channel credentials were removed');
+			return this.setStatus(
+				runtime,
+				runtime.snapshot.enabled ? 'logged_out' : 'disabled',
+				'Official channel credentials were removed'
+			);
 		});
 	}
 
 	async getQrCode(connectionId: string): Promise<QrCodeSnapshot> {
 		const runtime = await this.runtimeFor(connectionId);
-		if (!runtime.qrCode || Date.parse(runtime.qrCode.expiresAt) <= Date.now()) throw new AdapterError('qr_code_not_available', 404);
+		if (!runtime.qrCode || Date.parse(runtime.qrCode.expiresAt) <= Date.now())
+			throw new AdapterError('qr_code_not_available', 404);
 		return structuredClone(runtime.qrCode);
 	}
 
@@ -671,7 +748,12 @@ async start(): Promise<void> {
 		// materialized after this node owns the shard lease. A stale local mirror
 		// must never be enough to start polling an account.
 		let raw = this.coordinator.mode === 'redis' ? undefined : await this.vault.get(snapshot.id);
-		if (!raw && snapshot.credentialsConfigured && this.coordinator.mode !== 'redis' && this.controlPlane) {
+		if (
+			!raw &&
+			snapshot.credentialsConfigured &&
+			this.coordinator.mode !== 'redis' &&
+			this.controlPlane
+		) {
 			try {
 				raw = await this.controlPlane.fetchCredential(snapshot.id, this.vault);
 			} catch (error) {
@@ -681,7 +763,8 @@ async start(): Promise<void> {
 				});
 			}
 		}
-		runtime.credentials = snapshot.channel === 'qq' ? parseQqCredential(raw) : parseWeixinCredential(raw);
+		runtime.credentials =
+			snapshot.channel === 'qq' ? parseQqCredential(raw) : parseWeixinCredential(raw);
 		// A successfully decrypted local vault entry is authoritative evidence that
 		// this gateway can restore the account. Keep the cached marker in sync so
 		// a legacy deployment does not report an already-connected bot as unconfigured.
@@ -701,7 +784,11 @@ async start(): Promise<void> {
 		if (runtime.pending) return runtime;
 		if (!runtime.snapshot.enabled) return runtime;
 		if (!runtime.credentials && !runtime.snapshot.credentialsConfigured) {
-			runtime.snapshot = await this.setStatus(runtime, 'logged_out', 'Credentials are not configured');
+			runtime.snapshot = await this.setStatus(
+				runtime,
+				'logged_out',
+				'Credentials are not configured'
+			);
 			return runtime;
 		}
 		if (!runtime.credentials) return runtime;
@@ -717,8 +804,15 @@ async start(): Promise<void> {
 			}
 			if (!runtime.pending) await this.refresh(runtime);
 		} catch (error) {
-			runtime.snapshot = await this.setStatus(runtime, 'unavailable', 'OpenClaw connection host failed to start');
-			this.logger.error('OpenClaw connection host failed', { connection_id: snapshot.id, ...safeErrorFields(error) });
+			runtime.snapshot = await this.setStatus(
+				runtime,
+				'unavailable',
+				'OpenClaw connection host failed to start'
+			);
+			this.logger.error('OpenClaw connection host failed', {
+				connection_id: snapshot.id,
+				...safeErrorFields(error)
+			});
 		}
 		return runtime;
 	}
@@ -741,7 +835,8 @@ async start(): Promise<void> {
 				!runtime.snapshot.id ||
 				!runtime.snapshot.enabled ||
 				(!runtime.credentials && !runtime.snapshot.credentialsConfigured)
-			) continue;
+			)
+				continue;
 			if (runtime.snapshot.shardId) {
 				shardChannels.set(runtime.snapshot.shardId, runtime.snapshot.channel);
 			}
@@ -761,7 +856,8 @@ async start(): Promise<void> {
 				!runtime.snapshot.id ||
 				!runtime.snapshot.enabled ||
 				(!runtime.credentials && !runtime.snapshot.credentialsConfigured)
-			) continue;
+			)
+				continue;
 			await this.serializeConnection(runtime.snapshot.id, async () => {
 				try {
 					if (runtime.host.isRunning()) await this.refresh(runtime);
@@ -773,7 +869,11 @@ async start(): Promise<void> {
 						);
 					}
 				} catch (error) {
-					runtime.snapshot = await this.setStatus(runtime, 'degraded', 'Channel status probe failed');
+					runtime.snapshot = await this.setStatus(
+						runtime,
+						'degraded',
+						'Channel status probe failed'
+					);
 					this.logger.warn('Shared shard member refresh failed', {
 						connection_id: runtime.snapshot.id,
 						...safeErrorFields(error)
@@ -833,7 +933,10 @@ async start(): Promise<void> {
 	private shardHostFor(shardId: string, channel: Channel, lease?: ShardLease): ShardHostController {
 		let host = this.shardHosts.get(shardId);
 		if (!host) {
-			host = this.createShardHost(this.shardConfig(shardId, channel, lease), this.logger.child(shardId));
+			host = this.createShardHost(
+				this.shardConfig(shardId, channel, lease),
+				this.logger.child(shardId)
+			);
 			host.onUnexpectedExit?.((event) => this.onShardExit(shardId, channel, event));
 			this.shardHosts.set(shardId, host);
 		}
@@ -918,7 +1021,10 @@ async start(): Promise<void> {
 			}
 			lease = await this.coordinator.acquire(shardId, assignmentGeneration);
 			if (!lease) {
-				await this.markShardMembersUnavailable(shardId, 'Shard lease is held by another gateway node');
+				await this.markShardMembersUnavailable(
+					shardId,
+					'Shard lease is held by another gateway node'
+				);
 				return;
 			}
 			this.shardLeases.set(shardId, lease);
@@ -929,9 +1035,8 @@ async start(): Promise<void> {
 				if (!runtime.snapshot.credentialsConfigured) continue;
 				try {
 					const raw = await this.controlPlane.fetchCredential(runtime.snapshot.id, this.vault);
-					runtime.credentials = runtime.snapshot.channel === 'qq'
-						? parseQqCredential(raw)
-						: parseWeixinCredential(raw);
+					runtime.credentials =
+						runtime.snapshot.channel === 'qq' ? parseQqCredential(raw) : parseWeixinCredential(raw);
 				} catch (error) {
 					runtime.credentials = undefined;
 					runtime.snapshot = await this.setStatus(
@@ -978,10 +1083,10 @@ async start(): Promise<void> {
 		await this.migrateIsolatedStateFor(shardId, members);
 		for (let attempt = 0; attempt < 3; attempt += 1) {
 			try {
-					if (host.isRunning()) await host.restartShard(members);
-					else await host.startShard(shardId, channel, members);
-					await this.markSupervisorStarted(shardId);
-					return;
+				if (host.isRunning()) await host.restartShard(members);
+				else await host.startShard(shardId, channel, members);
+				await this.markSupervisorStarted(shardId);
+				return;
 			} catch (error) {
 				if (!isPortConflict(error) || !this.rebindShard(shardId)) throw error;
 				host = this.shardHostFor(shardId, channel, lease);
@@ -1080,7 +1185,9 @@ async start(): Promise<void> {
 			} else if (!('appId' in otherCredential)) {
 				const [left, right] = await Promise.all([
 					normalizeWeixinAccountKey(credential.accountId).catch(() => credential.accountId),
-					normalizeWeixinAccountKey(otherCredential.accountId).catch(() => otherCredential.accountId)
+					normalizeWeixinAccountKey(otherCredential.accountId).catch(
+						() => otherCredential.accountId
+					)
 				]);
 				if (left === right) return other.snapshot.id;
 			}
@@ -1138,11 +1245,13 @@ async start(): Promise<void> {
 			openClawPort: this.allocatePort(`shard:${shardId}`),
 			openClawStateDir,
 			openClawHomeDir,
-			...(lease ? {
-				openClawNodeId: lease.nodeId,
-				openClawLeaseEpoch: lease.epoch,
-				openClawAssignmentGeneration: lease.assignmentGeneration
-			} : {}),
+			...(lease
+				? {
+						openClawNodeId: lease.nodeId,
+						openClawLeaseEpoch: lease.epoch,
+						openClawAssignmentGeneration: lease.assignmentGeneration
+					}
+				: {}),
 			attachmentRoots: [...new Set(attachmentRoots)]
 		};
 		delete shardConfig.openClawConnectionId;
@@ -1179,15 +1288,19 @@ async start(): Promise<void> {
 			const shardId = runtime.snapshot.shardId;
 			const accountKey = runtime.snapshot.accountKey;
 			if (
-				runtime.snapshot.channel !== 'wechat' || !shardId || !accountKey ||
+				runtime.snapshot.channel !== 'wechat' ||
+				!shardId ||
+				!accountKey ||
 				!this.shardLeases.has(shardId)
-			) continue;
+			)
+				continue;
 			try {
 				const checkpoint = await collectAccountCheckpoint(
 					path.join(this.config.openClawStateDir, 'shards', shardId, 'state'),
 					accountKey
 				);
-				if (!checkpoint || this.checkpointHashes.get(runtime.snapshot.id) === checkpoint.sha256) continue;
+				if (!checkpoint || this.checkpointHashes.get(runtime.snapshot.id) === checkpoint.sha256)
+					continue;
 				await this.controlPlane.uploadCheckpoint(runtime.snapshot.id, checkpoint);
 				this.checkpointHashes.set(runtime.snapshot.id, checkpoint.sha256);
 			} catch (error) {
@@ -1289,7 +1402,11 @@ async start(): Promise<void> {
 		if (runtime.initializing) await runtime.initializing;
 		if (!runtime.credentials) {
 			if (runtime.host.isRunning()) await runtime.host.stop();
-			runtime.snapshot = await this.setStatus(runtime, runtime.snapshot.enabled ? 'logged_out' : 'disabled', 'Credentials are not configured');
+			runtime.snapshot = await this.setStatus(
+				runtime,
+				runtime.snapshot.enabled ? 'logged_out' : 'disabled',
+				'Credentials are not configured'
+			);
 			return;
 		}
 		try {
@@ -1352,29 +1469,54 @@ async start(): Promise<void> {
 	}
 
 	private async refresh(runtime: RuntimeConnection): Promise<void> {
-		if (!runtime.snapshot.enabled) { runtime.snapshot = await this.setStatus(runtime, 'disabled', 'Connection is disabled'); return; }
-		if (!runtime.credentials) { runtime.snapshot = await this.setStatus(runtime, 'logged_out', 'Credentials are not configured'); return; }
+		if (!runtime.snapshot.enabled) {
+			runtime.snapshot = await this.setStatus(runtime, 'disabled', 'Connection is disabled');
+			return;
+		}
+		if (!runtime.credentials) {
+			runtime.snapshot = await this.setStatus(
+				runtime,
+				'logged_out',
+				'Credentials are not configured'
+			);
+			return;
+		}
 		const status = await runtime.host.status(runtime.snapshot.channel);
-		const detail = status.lastError || (status.connected ? 'Channel is connected' : 'Credentials are configured but channel is not connected');
+		const detail =
+			status.lastError ||
+			(status.connected
+				? 'Channel is connected'
+				: 'Credentials are configured but channel is not connected');
 		const probedAccountId = status.accountId?.trim();
 		// A shared QQ shard keys its accounts by connection id, so a probe echoing
 		// the connection id is not a human-meaningful label; fall back to the
 		// credential-derived label in that case.
-		const accountLabel = probedAccountId &&
+		const accountLabel =
+			probedAccountId &&
 			probedAccountId.toLowerCase() !== 'default' &&
 			probedAccountId !== runtime.snapshot.id
-			? probedAccountId
-			: this.accountLabel(runtime.credentials);
-		runtime.snapshot = await this.setStatus(runtime, status.connected ? 'connected' : 'degraded', detail, accountLabel);
+				? probedAccountId
+				: this.accountLabel(runtime.credentials);
+		runtime.snapshot = await this.setStatus(
+			runtime,
+			status.connected ? 'connected' : 'degraded',
+			detail,
+			accountLabel
+		);
 	}
 
-	private async completeLogin(runtime: RuntimeConnection, pending: OfficialLogin, credential: Credential): Promise<void> {
+	private async completeLogin(
+		runtime: RuntimeConnection,
+		pending: OfficialLogin,
+		credential: Credential
+	): Promise<void> {
 		if (
 			!this.started ||
 			this.runtimes.get(runtime.snapshot.id) !== runtime ||
 			!(await this.state.getConnection(runtime.snapshot.id)) ||
 			runtime.pending !== pending
-		) return;
+		)
+			return;
 		const unchangedCredential = sameCredential(runtime.credentials, credential);
 		if (this.sharedTopology) {
 			const conflict = await this.findAccountConflict(runtime, credential);
@@ -1438,26 +1580,54 @@ async start(): Promise<void> {
 			this.accountLabel(credential)
 		);
 		runtime.qrCode = undefined;
-		try { await this.restartRuntime(runtime); } catch (error) { runtime.snapshot = await this.setStatus(runtime, 'degraded', 'Credentials saved but channel could not connect'); this.logger.error('QR login restart failed', safeErrorFields(error)); }
+		try {
+			await this.restartRuntime(runtime);
+		} catch (error) {
+			runtime.snapshot = await this.setStatus(
+				runtime,
+				'degraded',
+				'Credentials saved but channel could not connect'
+			);
+			this.logger.error('QR login restart failed', safeErrorFields(error));
+		}
 	}
 
-	private async failLogin(runtime: RuntimeConnection, pending: OfficialLogin, error: unknown): Promise<void> {
+	private async failLogin(
+		runtime: RuntimeConnection,
+		pending: OfficialLogin,
+		error: unknown
+	): Promise<void> {
 		if (
 			!this.started ||
 			this.runtimes.get(runtime.snapshot.id) !== runtime ||
 			!(await this.state.getConnection(runtime.snapshot.id)) ||
 			runtime.pending !== pending
-		) return;
-		runtime.pending = undefined; runtime.qrCode = undefined;
-		runtime.snapshot = await this.setStatus(runtime, runtime.credentials ? 'degraded' : 'logged_out', 'Official QR login expired or failed');
+		)
+			return;
+		runtime.pending = undefined;
+		runtime.qrCode = undefined;
+		runtime.snapshot = await this.setStatus(
+			runtime,
+			runtime.credentials ? 'degraded' : 'logged_out',
+			'Official QR login expired or failed'
+		);
 		this.logger.warn('Official QR login failed', safeErrorFields(error));
 	}
 
 	private credentialsFor(runtime: RuntimeConnection): OpenClawCredentialSet {
-		return runtime.snapshot.channel === 'qq' ? { ...(runtime.credentials ? { qq: runtime.credentials as QqLoginCredential } : {}) } : { ...(runtime.credentials ? { wechat: runtime.credentials as WeixinLoginCredential } : {}) };
+		return runtime.snapshot.channel === 'qq'
+			? { ...(runtime.credentials ? { qq: runtime.credentials as QqLoginCredential } : {}) }
+			: {
+					...(runtime.credentials ? { wechat: runtime.credentials as WeixinLoginCredential } : {})
+				};
 	}
 
-	private channelFlags(snapshot: ConnectionSnapshot): Record<Channel, boolean> { return { wechat: snapshot.channel === 'wechat' && snapshot.enabled, qq: snapshot.channel === 'qq' && snapshot.enabled }; }
+	private channelFlags(snapshot: ConnectionSnapshot): Record<Channel, boolean> {
+		return {
+			wechat: snapshot.channel === 'wechat' && snapshot.enabled,
+			qq: snapshot.channel === 'qq' && snapshot.enabled
+		};
+	}
 
 	private async connectionConfig(snapshot: ConnectionSnapshot): Promise<GatewayConfig> {
 		if (this.sharedTopology) {
@@ -1487,9 +1657,21 @@ async start(): Promise<void> {
 		};
 	}
 
-	private async setStatus(runtime: RuntimeConnection, status: ConnectionStatus, detail: string, accountLabel?: string): Promise<ConnectionSnapshot> {
-		const next: ConnectionSnapshot = { ...runtime.snapshot, status, detail, updatedAt: new Date().toISOString(), ...(accountLabel ? { accountLabel } : {}) };
-		await this.state.upsertConnection(next); return next;
+	private async setStatus(
+		runtime: RuntimeConnection,
+		status: ConnectionStatus,
+		detail: string,
+		accountLabel?: string
+	): Promise<ConnectionSnapshot> {
+		const next: ConnectionSnapshot = {
+			...runtime.snapshot,
+			status,
+			detail,
+			updatedAt: new Date().toISOString(),
+			...(accountLabel ? { accountLabel } : {})
+		};
+		await this.state.upsertConnection(next);
+		return next;
 	}
 
 	private async markCredentialsConfigured(runtime: RuntimeConnection): Promise<void> {
@@ -1511,15 +1693,25 @@ async start(): Promise<void> {
 		]);
 	}
 
-	private accountLabel(credential: Credential): string { return 'appId' in credential ? credential.appId : credential.accountId; }
+	private accountLabel(credential: Credential): string {
+		return 'appId' in credential ? credential.appId : credential.accountId;
+	}
 	private trustedOwnerExternalId(credential: Credential | undefined): string | undefined {
 		const value = credential && ('appId' in credential ? credential.userOpenid : credential.userId);
 		return value?.trim() || undefined;
 	}
 	private async persistCredentialIdentity(runtime: RuntimeConnection): Promise<void> {
 		const trustedOwnerExternalId = this.trustedOwnerExternalId(runtime.credentials);
-		if (!trustedOwnerExternalId || runtime.snapshot.trustedOwnerExternalId === trustedOwnerExternalId) return;
-		runtime.snapshot = { ...runtime.snapshot, trustedOwnerExternalId, updatedAt: new Date().toISOString() };
+		if (
+			!trustedOwnerExternalId ||
+			runtime.snapshot.trustedOwnerExternalId === trustedOwnerExternalId
+		)
+			return;
+		runtime.snapshot = {
+			...runtime.snapshot,
+			trustedOwnerExternalId,
+			updatedAt: new Date().toISOString()
+		};
 		await this.state.upsertConnection(runtime.snapshot);
 	}
 	private allocatePort(connectionId: string): number {
@@ -1625,13 +1817,15 @@ async start(): Promise<void> {
 	}
 
 	private async supervisorState(shardId: string): Promise<SupervisorState> {
-		return (await this.state.getRuntimeState<SupervisorState>(this.supervisorKey(shardId))) ?? {
-			consecutiveFailures: 0,
-			failures: [],
-			nextRetryAt: 0,
-			openUntil: 0,
-			halfOpen: false
-		};
+		return (
+			(await this.state.getRuntimeState<SupervisorState>(this.supervisorKey(shardId))) ?? {
+				consecutiveFailures: 0,
+				failures: [],
+				nextRetryAt: 0,
+				openUntil: 0,
+				halfOpen: false
+			}
+		);
 	}
 
 	private async scheduleShardRecovery(
@@ -1678,9 +1872,13 @@ async start(): Promise<void> {
 					await this.state.setRuntimeState(this.supervisorKey(shardId), current);
 					await this.refreshShardMembers(shardId);
 				},
-				(error) => this.scheduleShardRecovery(shardId, channel).catch(() => {
-					this.logger.error('OpenClaw shard recovery failed', { shard_id: shardId, ...safeErrorFields(error) });
-				})
+				(error) =>
+					this.scheduleShardRecovery(shardId, channel).catch(() => {
+						this.logger.error('OpenClaw shard recovery failed', {
+							shard_id: shardId,
+							...safeErrorFields(error)
+						});
+					})
 			);
 		}, jittered);
 		timer.unref();
@@ -1736,7 +1934,8 @@ async start(): Promise<void> {
 				runtime.initializing ||
 				runtime.retryTimer ||
 				runtime.host.isRunning()
-			) continue;
+			)
+				continue;
 			void this.serializeConnection(connectionId, async () => {
 				// Re-check under the connection lock: a login or restart may have
 				// recovered the host while this sweep was queued.
@@ -1748,12 +1947,21 @@ async start(): Promise<void> {
 					runtime.pending ||
 					runtime.retryTimer ||
 					runtime.host.isRunning()
-				) return;
-				runtime.snapshot = await this.setStatus(runtime, 'degraded', 'Channel host stopped; reconnecting');
+				)
+					return;
+				runtime.snapshot = await this.setStatus(
+					runtime,
+					'degraded',
+					'Channel host stopped; reconnecting'
+				);
 				try {
 					await this.restartRuntime(runtime);
 				} catch (error) {
-					runtime.snapshot = await this.setStatus(runtime, 'unavailable', 'Channel host restart failed');
+					runtime.snapshot = await this.setStatus(
+						runtime,
+						'unavailable',
+						'Channel host restart failed'
+					);
 					this.logger.error('OpenClaw channel host restart failed', {
 						connection_id: connectionId,
 						...safeErrorFields(error)
@@ -1808,7 +2016,8 @@ async start(): Promise<void> {
 		);
 		this.connectionTails.set(connectionId, tail);
 		void tail.then(() => {
-			if (this.connectionTails.get(connectionId) === tail) this.connectionTails.delete(connectionId);
+			if (this.connectionTails.get(connectionId) === tail)
+				this.connectionTails.delete(connectionId);
 		});
 		return result;
 	}
@@ -1819,5 +2028,7 @@ function cryptoRandomId(): string {
 }
 
 function hashCode(value: string): number {
-	let hash = 0; for (const char of value) hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0; return hash >>> 0;
+	let hash = 0;
+	for (const char of value) hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0;
+	return hash >>> 0;
 }

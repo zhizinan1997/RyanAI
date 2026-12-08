@@ -13,9 +13,13 @@ import { inboundEvent, quietLogger, tempDataDir, testConfig } from './helpers.js
 test('a conversation queue drops entries that wait past their bound instead of stalling', async () => {
 	const queue = new KeyedSerialQueue(100, 25);
 	let releaseHead!: () => void;
-	const head = queue.run('conversation', () => new Promise<void>((resolve) => {
-		releaseHead = resolve;
-	}));
+	const head = queue.run(
+		'conversation',
+		() =>
+			new Promise<void>((resolve) => {
+				releaseHead = resolve;
+			})
+	);
 
 	await assert.rejects(
 		() => queue.run('conversation', async () => 'never runs'),
@@ -37,9 +41,13 @@ test('a conversation queue drops entries that wait past their bound instead of s
 test('a full conversation queue rejects rather than growing without bound', async () => {
 	const queue = new KeyedSerialQueue(2);
 	let releaseHead!: () => void;
-	const head = queue.run('conversation', () => new Promise<void>((resolve) => {
-		releaseHead = resolve;
-	}));
+	const head = queue.run(
+		'conversation',
+		() =>
+			new Promise<void>((resolve) => {
+				releaseHead = resolve;
+			})
+	);
 	const queued = queue.run('conversation', async () => undefined);
 
 	await assert.rejects(
@@ -61,13 +69,24 @@ test('the global queue gives a quiet connection a turn between noisy connection 
 	});
 	const order: string[] = [];
 	let releaseHead!: () => void;
-	const head = queue.run('noisy', 1, () => new Promise<void>((resolve) => {
-		order.push('noisy-0');
-		releaseHead = resolve;
-	}));
-	const noisyOne = queue.run('noisy', 1, async () => { order.push('noisy-1'); });
-	const noisyTwo = queue.run('noisy', 1, async () => { order.push('noisy-2'); });
-	const quiet = queue.run('quiet', 1, async () => { order.push('quiet-0'); });
+	const head = queue.run(
+		'noisy',
+		1,
+		() =>
+			new Promise<void>((resolve) => {
+				order.push('noisy-0');
+				releaseHead = resolve;
+			})
+	);
+	const noisyOne = queue.run('noisy', 1, async () => {
+		order.push('noisy-1');
+	});
+	const noisyTwo = queue.run('noisy', 1, async () => {
+		order.push('noisy-2');
+	});
+	const quiet = queue.run('quiet', 1, async () => {
+		order.push('quiet-0');
+	});
 
 	releaseHead();
 	await Promise.all([head, noisyOne, noisyTwo, quiet]);
@@ -84,7 +103,14 @@ test('the global queue enforces queued byte capacity and drains cleanly', async 
 		maxWaitMs: 1_000
 	});
 	let releaseHead!: () => void;
-	const head = queue.run('head', 100, () => new Promise<void>((resolve) => { releaseHead = resolve; }));
+	const head = queue.run(
+		'head',
+		100,
+		() =>
+			new Promise<void>((resolve) => {
+				releaseHead = resolve;
+			})
+	);
 	const queued = queue.run('queued', 6, async () => undefined);
 	await assert.rejects(
 		() => queue.run('overflow', 5, async () => undefined),
@@ -151,13 +177,19 @@ test('connection load snapshots expose decayed event, processing, attachment and
 		},
 		quietLogger()
 	);
-	await gateway.handle(inboundEvent({
-		eventId: 'load-failed',
-		attachments: [{
-			id: 'load-file', fileName: 'load.bin', contentType: 'application/octet-stream',
-			bytes: Buffer.alloc(1024 * 1024)
-		}]
-	}));
+	await gateway.handle(
+		inboundEvent({
+			eventId: 'load-failed',
+			attachments: [
+				{
+					id: 'load-file',
+					fileName: 'load.bin',
+					contentType: 'application/octet-stream',
+					bytes: Buffer.alloc(1024 * 1024)
+				}
+			]
+		})
+	);
 	let snapshot = gateway.loadSnapshot();
 	assert.equal(snapshot['wechat-default']?.account_errors_10m, 1);
 	assert.equal(snapshot['wechat-default']?.account_error_streak, 0);
@@ -186,13 +218,21 @@ test('only deterministic account failures build the scheduler isolation streak',
 	};
 	const streaks = new Map<string, number>();
 	const transient = {
-		id: 'qq-default', channel: 'qq' as const, enabled: true, status: 'degraded' as const,
-		updatedAt: new Date().toISOString(), detail: 'RyanAI request timed out'
+		id: 'qq-default',
+		channel: 'qq' as const,
+		enabled: true,
+		status: 'degraded' as const,
+		updatedAt: new Date().toISOString(),
+		detail: 'RyanAI request timed out'
 	};
 	buildConnectionLoadHeartbeat(loads, [transient], streaks);
 	assert.equal(loads['qq-default'].account_error_streak, 0);
 
-	const deterministic = { ...transient, status: 'unavailable' as const, detail: 'This bot account is already bound to another connection' };
+	const deterministic = {
+		...transient,
+		status: 'unavailable' as const,
+		detail: 'This bot account is already bound to another connection'
+	};
 	buildConnectionLoadHeartbeat(loads, [deterministic], streaks);
 	buildConnectionLoadHeartbeat(loads, [deterministic], streaks);
 	buildConnectionLoadHeartbeat(loads, [deterministic], streaks);
@@ -202,7 +242,11 @@ test('only deterministic account failures build the scheduler isolation streak',
 	assert.equal(loads['qq-default'].account_error_streak, 0);
 
 	const emptyLoads: Record<string, ConnectionLoadSnapshot> = {};
-	buildConnectionLoadHeartbeat(emptyLoads, [{ ...deterministic, id: 'qq-without-events' }], streaks);
+	buildConnectionLoadHeartbeat(
+		emptyLoads,
+		[{ ...deterministic, id: 'qq-without-events' }],
+		streaks
+	);
 	assert.equal(emptyLoads['qq-without-events']?.account_error_streak, 1);
 	assert.equal(emptyLoads['qq-without-events']?.event_rate_5m, 0);
 });
@@ -329,7 +373,9 @@ test('conversation queue wait uses the queue bound instead of the backend timeou
 	await state.initialize();
 	let releaseHead!: () => void;
 	let markStarted!: () => void;
-	const started = new Promise<void>((resolve) => { markStarted = resolve; });
+	const started = new Promise<void>((resolve) => {
+		markStarted = resolve;
+	});
 	const gateway = new RyanAiGateway(
 		config,
 		state,
@@ -337,7 +383,9 @@ test('conversation queue wait uses the queue bound instead of the backend timeou
 			async send(event) {
 				if (event.eventId === 'queue-head') {
 					markStarted();
-					await new Promise<void>((resolve) => { releaseHead = resolve; });
+					await new Promise<void>((resolve) => {
+						releaseHead = resolve;
+					});
 				}
 				return { text: 'ok' };
 			}
@@ -420,17 +468,25 @@ test('a stale fence becomes an ignored reply and stops the producing shard', asy
 	const gateway = new RyanAiGateway(
 		config,
 		state,
-		{ async send() { throw new RyanAiTransportError('stale_fence'); } },
+		{
+			async send() {
+				throw new RyanAiTransportError('stale_fence');
+			}
+		},
 		quietLogger()
 	);
-	gateway.onStaleFence(async (shardId) => { fencedShard = shardId; });
-	const reply = await gateway.handle(inboundEvent({
-		eventId: 'stale-fence-event',
-		shardId: 'wechat-shard-000',
-		nodeId: 'node-old',
-		leaseEpoch: 1,
-		assignmentGeneration: 2
-	}));
+	gateway.onStaleFence(async (shardId) => {
+		fencedShard = shardId;
+	});
+	const reply = await gateway.handle(
+		inboundEvent({
+			eventId: 'stale-fence-event',
+			shardId: 'wechat-shard-000',
+			nodeId: 'node-old',
+			leaseEpoch: 1,
+			assignmentGeneration: 2
+		})
+	);
 	assert.equal(reply.reason, 'ignored');
 	assert.deepEqual(reply.chunks, []);
 	assert.equal(fencedShard, 'wechat-shard-000');

@@ -1813,9 +1813,7 @@ def _conversation_context_files(
     return normalized_current
 
 
-def _bot_compaction_policy(
-    message_list: list[dict[str, Any]], user_message: dict[str, Any]
-) -> tuple[bool, bool]:
+def _bot_compaction_policy(message_list: list[dict[str, Any]], user_message: dict[str, Any]) -> tuple[bool, bool]:
     if not BOT_GATEWAY_CONTEXT_COMPACTION_ENABLE:
         return False, False
 

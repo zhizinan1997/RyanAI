@@ -62,9 +62,7 @@ class NotificationListResponse(BaseModel):
 
 
 class NotificationTable:
-    async def ensure_seeded_from_banners(
-        self, banners: list, db: Optional[AsyncSession] = None
-    ) -> None:
+    async def ensure_seeded_from_banners(self, banners: list, db: Optional[AsyncSession] = None) -> None:
         async with get_async_db_context(db) as db:
             result = await db.execute(select(func.count()).select_from(SiteNotification))
             if result.scalar() > 0:
@@ -192,7 +190,9 @@ class NotificationTable:
             await db.commit()
             return True
 
-    async def set_notifications_from_banners(self, banners: list, db: Optional[AsyncSession] = None) -> list[NotificationModel]:
+    async def set_notifications_from_banners(
+        self, banners: list, db: Optional[AsyncSession] = None
+    ) -> list[NotificationModel]:
         async with get_async_db_context(db) as db:
             now = int(time.time())
             incoming_ids = set()
@@ -230,12 +230,14 @@ class NotificationTable:
 
             if incoming_ids:
                 await db.execute(
-                    update(SiteNotification).where(SiteNotification.active == True, ~SiteNotification.id.in_(incoming_ids)).values(
-                        active=False, updated_at=now
-                    )
+                    update(SiteNotification)
+                    .where(SiteNotification.active == True, ~SiteNotification.id.in_(incoming_ids))
+                    .values(active=False, updated_at=now)
                 )
             else:
-                await db.execute(update(SiteNotification).where(SiteNotification.active == True).values(active=False, updated_at=now))
+                await db.execute(
+                    update(SiteNotification).where(SiteNotification.active == True).values(active=False, updated_at=now)
+                )
 
             await db.commit()
             return await self.get_active_notifications(db=db)

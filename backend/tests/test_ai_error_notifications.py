@@ -46,8 +46,7 @@ class AIErrorClassificationTests(IsolatedAsyncioTestCase):
                 None,
             ),
             (
-                'stream error: stream disconnected before completion: '
-                'stream closed before response.completed',
+                'stream error: stream disconnected before completion: stream closed before response.completed',
                 None,
                 'response_interrupted',
                 None,

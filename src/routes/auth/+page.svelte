@@ -139,13 +139,11 @@
 			password,
 			generateInitialsImage(name),
 			cfTurnstileToken
-		).catch(
-			(error) => {
-				toast.error(`${error}`);
-				resetCfTurnstile();
-				return null;
-			}
-		);
+		).catch((error) => {
+			toast.error(`${error}`);
+			resetCfTurnstile();
+			return null;
+		});
 
 		await setSessionUser(sessionUser);
 	};
@@ -483,17 +481,17 @@
 											</div>
 										{/if}
 									</div>
-									{/if}
-									{#if cfTurnstileRequired}
-										<div class="mt-3 flex justify-center">
-											<CloudflareTurnstile
-												bind:this={cfTurnstile}
-												siteKey={$config?.features?.cf_turnstile?.site_key ?? ''}
-												bind:token={cfTurnstileToken}
-											/>
-										</div>
-									{/if}
-									<div class="mt-5">
+								{/if}
+								{#if cfTurnstileRequired}
+									<div class="mt-3 flex justify-center">
+										<CloudflareTurnstile
+											bind:this={cfTurnstile}
+											siteKey={$config?.features?.cf_turnstile?.site_key ?? ''}
+											bind:token={cfTurnstileToken}
+										/>
+									</div>
+								{/if}
+								<div class="mt-5">
 									{#if $config?.features.enable_login_form || $config?.features.enable_ldap || form}
 										{#if mode === 'ldap'}
 											<button

@@ -193,10 +193,7 @@
 						e.stopPropagation();
 						e.preventDefault();
 
-						window.open(
-							'https://github.com/zhizinan1997/RyanAI',
-							'_blank'
-						);
+						window.open('https://github.com/zhizinan1997/RyanAI', '_blank');
 						show = false;
 					}}
 				>

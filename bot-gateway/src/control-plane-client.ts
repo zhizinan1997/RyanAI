@@ -71,7 +71,7 @@ export class GatewayControlPlaneClient {
 				...(item.owner_user_id ? { ownerUserId: item.owner_user_id } : {}),
 				enabled: item.enabled,
 				status: item.enabled
-					? previous?.status ?? (item.status as ConnectionSnapshot['status']) ?? 'logged_out'
+					? (previous?.status ?? (item.status as ConnectionSnapshot['status']) ?? 'logged_out')
 					: 'disabled',
 				credentialsConfigured: item.credentials_configured,
 				...(item.shard_id ? { shardId: item.shard_id } : {}),
@@ -87,7 +87,10 @@ export class GatewayControlPlaneClient {
 		}
 	}
 
-	async fetchCredential(connectionId: string, vault: CredentialVault): Promise<Record<string, unknown>> {
+	async fetchCredential(
+		connectionId: string,
+		vault: CredentialVault
+	): Promise<Record<string, unknown>> {
 		const payload = await this.request<{ version: '1.0'; credentials: Record<string, unknown> }>(
 			`/api/v1/internal/bot-gateway/credentials/${encodeURIComponent(connectionId)}`,
 			'GET',
@@ -118,7 +121,10 @@ export class GatewayControlPlaneClient {
 				undefined,
 				{ 'x-ryanai-node-id': this.config.nodeId }
 			);
-			return { payload: Buffer.from(result.payload_base64, 'base64'), sha256: result.payload_sha256 };
+			return {
+				payload: Buffer.from(result.payload_base64, 'base64'),
+				sha256: result.payload_sha256
+			};
 		} catch (error) {
 			if (error instanceof Error && error.message === 'checkpoint_not_found') return undefined;
 			throw error;
@@ -143,7 +149,10 @@ export class GatewayControlPlaneClient {
 		const body = payload === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(payload));
 		const signed = signRequest(this.config.hmacSecret, { method, pathWithQuery: path, body });
 		const controller = new AbortController();
-		const timer = setTimeout(() => controller.abort(), Math.min(this.config.requestTimeoutMs, 30_000));
+		const timer = setTimeout(
+			() => controller.abort(),
+			Math.min(this.config.requestTimeoutMs, 30_000)
+		);
 		timer.unref();
 		try {
 			const response = await this.fetchImpl(new URL(path, this.config.ryanAiBaseUrl), {

@@ -89,7 +89,10 @@ test('credential vault quarantines a corrupt envelope but still fails closed on 
 	// a fresh login instead of wedging every later read behind a parse error.
 	await writeFile(envelopePath, '{"version":1,"iv":"AAAA","tag":');
 	assert.equal(await vault.get('qq-default'), undefined);
-	assert.equal(await readFile(`${envelopePath}.corrupt`, 'utf8'), '{"version":1,"iv":"AAAA","tag":');
+	assert.equal(
+		await readFile(`${envelopePath}.corrupt`, 'utf8'),
+		'{"version":1,"iv":"AAAA","tag":'
+	);
 
 	// A well-formed envelope that does not authenticate means a wrong master key or
 	// tampering, which must surface rather than silently logging the user out.

@@ -1109,16 +1109,20 @@ class ChatMessageTable:
         async with get_async_db_context(db) as db:
             bind = await db.connection()
             input_tokens, output_tokens = _token_columns(bind.dialect.name)
-            stmt = select(
-                ChatMessage.user_id,
-                func.coalesce(func.sum(input_tokens), 0).label('input_tokens'),
-                func.coalesce(func.sum(output_tokens), 0).label('output_tokens'),
-                func.count(ChatMessage.id).label('conversation_count'),
-            ).filter(
-                ChatMessage.role == 'assistant',
-                ChatMessage.user_id.isnot(None),
-                _created_at_period_filter(start_date, end_date),
-            ).group_by(ChatMessage.user_id)
+            stmt = (
+                select(
+                    ChatMessage.user_id,
+                    func.coalesce(func.sum(input_tokens), 0).label('input_tokens'),
+                    func.coalesce(func.sum(output_tokens), 0).label('output_tokens'),
+                    func.count(ChatMessage.id).label('conversation_count'),
+                )
+                .filter(
+                    ChatMessage.role == 'assistant',
+                    ChatMessage.user_id.isnot(None),
+                    _created_at_period_filter(start_date, end_date),
+                )
+                .group_by(ChatMessage.user_id)
+            )
             leaderboard = {}
             for row in (await db.execute(stmt)).all():
                 input_total = int(row.input_tokens or 0)
@@ -1141,16 +1145,16 @@ class ChatMessageTable:
         db: Optional[AsyncSession] = None,
     ) -> dict[str, int]:
         async with get_async_db_context(db) as db:
-            stmt = select(ChatMessage.model_id, func.count(ChatMessage.id).label('call_count')).filter(
-                ChatMessage.role == 'assistant',
-                ChatMessage.model_id.isnot(None),
-                _created_at_period_filter(start_date, end_date),
-            ).group_by(ChatMessage.model_id)
-            return {
-                row.model_id: int(row.call_count or 0)
-                for row in (await db.execute(stmt)).all()
-                if row.model_id
-            }
+            stmt = (
+                select(ChatMessage.model_id, func.count(ChatMessage.id).label('call_count'))
+                .filter(
+                    ChatMessage.role == 'assistant',
+                    ChatMessage.model_id.isnot(None),
+                    _created_at_period_filter(start_date, end_date),
+                )
+                .group_by(ChatMessage.model_id)
+            )
+            return {row.model_id: int(row.call_count or 0) for row in (await db.execute(stmt)).all() if row.model_id}
 
     async def get_message_count_by_user(
         self,

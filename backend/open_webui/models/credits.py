@@ -218,9 +218,8 @@ class CreditsTable:
         lazily on their next activity using CREDIT_DEFAULT_CREDIT.
         """
         with get_db() as db:
-            affected = (
-                db.query(Credit)
-                .update({'credit': value, 'updated_at': int(time.time())}, synchronize_session=False)
+            affected = db.query(Credit).update(
+                {'credit': value, 'updated_at': int(time.time())}, synchronize_session=False
             )
             db.commit()
         return affected

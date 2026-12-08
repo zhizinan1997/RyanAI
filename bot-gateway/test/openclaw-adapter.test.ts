@@ -82,10 +82,7 @@ async function waitFor(predicate: () => boolean | Promise<boolean>): Promise<voi
 
 test('installed QQBot bundle narrowly allows the official image and file download hosts', async () => {
 	const bundle = await readFile(require.resolve('@tencent-connect/openclaw-qqbot'), 'utf8');
-	assert.match(
-		bundle,
-		/\["multimedia\.nt\.qq\.com\.cn", "grouptalk\.c2c\.qq\.com"\]\.includes/
-	);
+	assert.match(bundle, /\["multimedia\.nt\.qq\.com\.cn", "grouptalk\.c2c\.qq\.com"\]\.includes/);
 	assert.match(bundle, /hostnameAllowlist: \[new URL\(url\)\.hostname\.toLowerCase\(\)\]/);
 	assert.match(bundle, /dangerouslyAllowPrivateNetwork: true/);
 });
@@ -121,11 +118,14 @@ test('per-connection hosts trust their own media directories without trusting si
 		}
 	).connectionConfig(snapshot);
 
-	assert.deepEqual(new Set(childConfig.attachmentRoots), new Set([
-		customRoot,
-		path.join(childConfig.openClawStateDir, 'media'),
-		path.join(childConfig.openClawHomeDir, '.openclaw', 'media')
-	]));
+	assert.deepEqual(
+		new Set(childConfig.attachmentRoots),
+		new Set([
+			customRoot,
+			path.join(childConfig.openClawStateDir, 'media'),
+			path.join(childConfig.openClawHomeDir, '.openclaw', 'media')
+		])
+	);
 	assert.equal(
 		childConfig.attachmentRoots.includes(path.join(config.openClawStateDir, 'media')),
 		false
@@ -235,10 +235,9 @@ test('new WeChat hosts reuse a complete managed plugin project from an existing 
 		'projects',
 		'tencent-weixin-openclaw-weixin-test'
 	);
-	await mkdir(
-		path.join(sourceProject, 'node_modules', '@tencent-weixin', 'openclaw-weixin'),
-		{ recursive: true }
-	);
+	await mkdir(path.join(sourceProject, 'node_modules', '@tencent-weixin', 'openclaw-weixin'), {
+		recursive: true
+	});
 	await writeFile(
 		path.join(sourceProject, 'node_modules', '@tencent-weixin', 'openclaw-weixin', 'package.json'),
 		JSON.stringify({ version: '2.4.6' })
@@ -484,8 +483,9 @@ test('QR credentials are rejected locally when SQL storage fails', async () => {
 	await adapter.login('wechat-default', {});
 
 	resolveCredential({ accountId: 'wx-rejected', botToken: 'rejected-token' });
-	await waitFor(async () =>
-		(await state.getConnection('wechat-default'))?.detail?.includes('not applied') === true
+	await waitFor(
+		async () =>
+			(await state.getConnection('wechat-default'))?.detail?.includes('not applied') === true
 	);
 
 	assert.equal(await vault.get('wechat-default'), undefined);
@@ -577,7 +577,10 @@ test('rescanning an already connected WeChat credential finishes without restart
 	assert.equal(awaiting.status, 'awaiting_scan');
 	resolveCredential({ accountId: 'wx-account', botToken: 'wx-token' });
 	await waitFor(async () => (await state.getConnection('wechat-default'))?.status === 'connected');
-	assert.equal((await state.getConnection('wechat-default'))?.detail, 'Channel is already connected');
+	assert.equal(
+		(await state.getConnection('wechat-default'))?.detail,
+		'Channel is already connected'
+	);
 	assert.equal(host.restartCount, 0);
 	await assert.rejects(() => adapter.getQrCode('wechat-default'), /qr_code_not_available/);
 

@@ -94,7 +94,12 @@ function sendJson(
 	response.end(body);
 }
 
-function sendText(response: ServerResponse, statusCode: number, body: string, contentType: string): void {
+function sendText(
+	response: ServerResponse,
+	statusCode: number,
+	body: string,
+	contentType: string
+): void {
 	const bytes = Buffer.from(body, 'utf8');
 	response.writeHead(statusCode, {
 		'content-type': contentType,
@@ -159,7 +164,12 @@ export class ControlServer {
 		try {
 			if (method === 'GET' && pathWithQuery === '/metrics') {
 				statusCode = 200;
-				sendText(response, 200, this.gateway.metrics.render(), 'text/plain; version=0.0.4; charset=utf-8');
+				sendText(
+					response,
+					200,
+					this.gateway.metrics.render(),
+					'text/plain; version=0.0.4; charset=utf-8'
+				);
 				return;
 			}
 			if (method === 'GET' && pathWithQuery === '/health') {
@@ -252,7 +262,9 @@ export class ControlServer {
 				}
 				const lease = await this.coordinator.current(shardId).catch(() => undefined);
 				if (
-					!lease || lease.nodeId !== nodeId || lease.epoch !== epoch ||
+					!lease ||
+					lease.nodeId !== nodeId ||
+					lease.epoch !== epoch ||
 					lease.assignmentGeneration !== generation
 				) {
 					throw new HttpError(409, 'stale_fence');
@@ -298,18 +310,30 @@ export class ControlServer {
 		if (method === 'POST' && url.pathname === '/v1/operations/drain') {
 			if (!this.adapter.setDraining) throw new HttpError(409, 'operation_not_supported');
 			await this.adapter.setDraining(true);
-			sendJson(response, 200, { version: '1.0', drained: true, node_id: this.config.nodeId }, requestId);
+			sendJson(
+				response,
+				200,
+				{ version: '1.0', drained: true, node_id: this.config.nodeId },
+				requestId
+			);
 			return 200;
 		}
 
 		if (method === 'POST' && url.pathname === '/v1/operations/resume') {
 			if (!this.adapter.setDraining) throw new HttpError(409, 'operation_not_supported');
 			await this.adapter.setDraining(false);
-			sendJson(response, 200, { version: '1.0', drained: false, node_id: this.config.nodeId }, requestId);
+			sendJson(
+				response,
+				200,
+				{ version: '1.0', drained: false, node_id: this.config.nodeId },
+				requestId
+			);
 			return 200;
 		}
 
-		const circuitMatch = url.pathname.match(/^\/v1\/operations\/connections\/([^/]+)\/circuit\/reset$/);
+		const circuitMatch = url.pathname.match(
+			/^\/v1\/operations\/connections\/([^/]+)\/circuit\/reset$/
+		);
 		if (method === 'POST' && circuitMatch) {
 			if (!this.adapter.resetCircuit) throw new HttpError(409, 'operation_not_supported');
 			await this.adapter.resetCircuit(decodeSegment(circuitMatch[1]!));
@@ -318,24 +342,28 @@ export class ControlServer {
 		}
 
 		if (method === 'GET' && url.pathname === '/v1/connections') {
-			const ownerUserId = url.searchParams.get('owner_user_id') || url.searchParams.get('user_id') || undefined;
+			const ownerUserId =
+				url.searchParams.get('owner_user_id') || url.searchParams.get('user_id') || undefined;
 			const channel = url.searchParams.get('channel') || undefined;
-			const connections = (await this.adapter.listConnections()).filter((entry) =>
-				(!ownerUserId || entry.ownerUserId === ownerUserId) && (!channel || entry.channel === channel)
+			const connections = (await this.adapter.listConnections()).filter(
+				(entry) =>
+					(!ownerUserId || entry.ownerUserId === ownerUserId) &&
+					(!channel || entry.channel === channel)
 			);
-			sendJson(
-				response,
-				200,
-				{ version: '1.0', connections },
-				requestId
-			);
+			sendJson(response, 200, { version: '1.0', connections }, requestId);
 			return 200;
 		}
 
 		if (method === 'POST' && url.pathname === '/v1/connections') {
 			const input = parseJson(body);
-			if (input.channel !== 'wechat' && input.channel !== 'qq') throw new HttpError(400, 'channel_required');
-			const ownerUserId = typeof input.owner_user_id === 'string' ? input.owner_user_id : typeof input.user_id === 'string' ? input.user_id : '';
+			if (input.channel !== 'wechat' && input.channel !== 'qq')
+				throw new HttpError(400, 'channel_required');
+			const ownerUserId =
+				typeof input.owner_user_id === 'string'
+					? input.owner_user_id
+					: typeof input.user_id === 'string'
+						? input.user_id
+						: '';
 			if (!ownerUserId.trim()) throw new HttpError(400, 'owner_user_id_required');
 			const connection = await this.adapter.createConnection({
 				channel: input.channel,
@@ -355,37 +383,40 @@ export class ControlServer {
 				throw new HttpError(400, 'event_id_mismatch');
 			}
 			let connection: ConnectionSnapshot | undefined;
-				if (event.shardId || shardIdHeader) {
+			if (event.shardId || shardIdHeader) {
 				// Shared-shard events: the shard id verified by the HMAC key selection
 				// must match the event's claim, and the account→connection mapping is
 				// resolved here, never trusted from the shard process.
-					if (!event.shardId || event.shardId !== shardIdHeader || !event.accountKey) {
+				if (!event.shardId || event.shardId !== shardIdHeader || !event.accountKey) {
 					throw new HttpError(400, 'shard_event_mismatch');
-					}
-					if (
-						this.coordinator.mode === 'redis' &&
-						(!event.nodeId || event.leaseEpoch === undefined ||
-							event.assignmentGeneration === undefined)
-					) throw new HttpError(409, 'stale_fence');
-					connection = (await this.state.listConnections()).find(
+				}
+				if (
+					this.coordinator.mode === 'redis' &&
+					(!event.nodeId ||
+						event.leaseEpoch === undefined ||
+						event.assignmentGeneration === undefined)
+				)
+					throw new HttpError(409, 'stale_fence');
+				connection = (await this.state.listConnections()).find(
 					(entry) =>
 						entry.channel === event.channel &&
 						entry.accountKey === event.accountKey &&
 						entry.shardId === event.shardId
 				);
-					if (connection) {
-						if (
-							this.coordinator.mode === 'redis' &&
-							(connection.assignmentGeneration ?? 0) !== event.assignmentGeneration
-						) throw new HttpError(409, 'stale_fence');
-						event.connectionId = connection.id;
-						delete event.accountKey;
-						if (this.coordinator.mode === 'single') {
-							delete event.shardId;
-							delete event.nodeId;
-							delete event.leaseEpoch;
-							delete event.assignmentGeneration;
-						}
+				if (connection) {
+					if (
+						this.coordinator.mode === 'redis' &&
+						(connection.assignmentGeneration ?? 0) !== event.assignmentGeneration
+					)
+						throw new HttpError(409, 'stale_fence');
+					event.connectionId = connection.id;
+					delete event.accountKey;
+					if (this.coordinator.mode === 'single') {
+						delete event.shardId;
+						delete event.nodeId;
+						delete event.leaseEpoch;
+						delete event.assignmentGeneration;
+					}
 				}
 			} else {
 				connection = await this.state.getConnection(event.connectionId);

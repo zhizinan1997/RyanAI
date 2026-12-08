@@ -1128,9 +1128,7 @@
 		// Ryan AI defaults to Simplified Chinese while still honoring an explicit user choice.
 		await initI18n(backendConfig?.default_locale || 'zh-CN', backendConfig?.i18n ?? {});
 		if (!localStorage.locale) {
-			const lang = backendConfig?.default_locale
-				? backendConfig.default_locale
-				: 'zh-CN';
+			const lang = backendConfig?.default_locale ? backendConfig.default_locale : 'zh-CN';
 			await changeLanguage(lang);
 		}
 

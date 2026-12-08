@@ -315,3 +315,6 @@ cypress/screenshots
 # Generated and checksum-verified crypto distribution
 src/lib/encryption/vendor/
 crypto/encryption/target/
+
+# Keep vendored, pre-minified third-party distributions byte-for-byte.
+/backend/open_webui/static/*.min.js

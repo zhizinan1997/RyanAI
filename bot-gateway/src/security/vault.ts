@@ -133,7 +133,10 @@ export class CredentialVault {
 	private async serialize<T>(connectionId: string, operation: () => Promise<T>): Promise<T> {
 		const previous = this.operations.get(connectionId) || Promise.resolve();
 		const result = previous.catch(() => undefined).then(operation);
-		const tail = result.then(() => undefined, () => undefined);
+		const tail = result.then(
+			() => undefined,
+			() => undefined
+		);
 		this.operations.set(connectionId, tail);
 		try {
 			return await result;

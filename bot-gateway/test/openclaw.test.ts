@@ -116,12 +116,8 @@ test('isolated OpenClaw hosts preserve their authoritative RyanAI connection id'
 		'bot-wechat-7eb5523c-7ab2-4c58-82dc-129600bada86'
 	);
 
-	process.env.BOT_GATEWAY_OPENCLAW_CONNECTION_ID =
-		'bot-qq-7eb5523c-7ab2-4c58-82dc-129600bada86';
-	assert.equal(
-		mapOpenClawConnectionId('qq'),
-		'bot-qq-7eb5523c-7ab2-4c58-82dc-129600bada86'
-	);
+	process.env.BOT_GATEWAY_OPENCLAW_CONNECTION_ID = 'bot-qq-7eb5523c-7ab2-4c58-82dc-129600bada86';
+	assert.equal(mapOpenClawConnectionId('qq'), 'bot-qq-7eb5523c-7ab2-4c58-82dc-129600bada86');
 });
 
 test('typed inbound_claim preserves QQ group and mention facts before whitelist checks', async () => {
@@ -265,9 +261,7 @@ test('typed WeChat image wildcard is replaced with the concrete MIME from file b
 	const fixtureRoot = await mkdtemp(path.join(tmpdir(), 'ryanai-openclaw-wechat-image-'));
 	t.after(async () => rm(fixtureRoot, { recursive: true, force: true }));
 	const imagePath = path.join(fixtureRoot, 'downloaded-image.png');
-	const png = Buffer.from([
-		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d
-	]);
+	const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
 	await writeFile(imagePath, png);
 
 	const normalized = await normalizeInboundClaim(
@@ -288,7 +282,9 @@ test('typed WeChat image wildcard is replaced with the concrete MIME from file b
 	assert.equal(normalized.attachments.length, 1);
 	assert.equal(normalized.attachments[0]?.contentType, 'image/png');
 	assert.deepEqual(normalized.attachments[0]?.bytes, png);
-	assert.doesNotThrow(() => validateEvent(normalized, testConfig(fixtureRoot), normalized.occurredAt));
+	assert.doesNotThrow(() =>
+		validateEvent(normalized, testConfig(fixtureRoot), normalized.occurredAt)
+	);
 });
 
 test('OpenClaw ordinary files infer concrete document types and preserve unknown binaries', async (t) => {
@@ -326,7 +322,9 @@ test('OpenClaw ordinary files infer concrete document types and preserve unknown
 			{ fileName: 'archive.bin', contentType: 'application/octet-stream' }
 		]
 	);
-	assert.doesNotThrow(() => validateEvent(normalized, testConfig(fixtureRoot), normalized.occurredAt));
+	assert.doesNotThrow(() =>
+		validateEvent(normalized, testConfig(fixtureRoot), normalized.occurredAt)
+	);
 });
 
 test('message_received fallback recognizes QQ group targets and standard media arrays', async (t) => {

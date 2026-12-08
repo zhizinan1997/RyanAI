@@ -36,7 +36,11 @@ export interface GatewayStateStore {
 	listConnections(): Promise<ConnectionSnapshot[]>;
 	getConnection(id: string): Promise<ConnectionSnapshot | undefined>;
 	upsertGroup(group: DiscoveredGroup): Promise<void>;
-	getGroup(channel: string, connectionId: string, groupId: string): Promise<DiscoveredGroup | undefined>;
+	getGroup(
+		channel: string,
+		connectionId: string,
+		groupId: string
+	): Promise<DiscoveredGroup | undefined>;
 	patchGroup(
 		channel: string,
 		connectionId: string,
@@ -166,7 +170,10 @@ export class GatewayStateStore {
 		return (await this.send('deleteConnection', { id })) as boolean;
 	}
 
-	async patchConnection(id: string, patch: ConnectionPatch): Promise<ConnectionSnapshot | undefined> {
+	async patchConnection(
+		id: string,
+		patch: ConnectionPatch
+	): Promise<ConnectionSnapshot | undefined> {
 		return (await this.send('patchConnection', { id, patch })) as ConnectionSnapshot | undefined;
 	}
 
@@ -182,7 +189,11 @@ export class GatewayStateStore {
 		await this.send('upsertGroup', { group });
 	}
 
-	async getGroup(channel: string, connectionId: string, groupId: string): Promise<DiscoveredGroup | undefined> {
+	async getGroup(
+		channel: string,
+		connectionId: string,
+		groupId: string
+	): Promise<DiscoveredGroup | undefined> {
 		return (await this.send('getGroup', { channel, connectionId, groupId })) as
 			| DiscoveredGroup
 			| undefined;
@@ -199,7 +210,9 @@ export class GatewayStateStore {
 			| undefined;
 	}
 
-	async listGroups(filters: { channel?: string; connectionId?: string } = {}): Promise<DiscoveredGroup[]> {
+	async listGroups(
+		filters: { channel?: string; connectionId?: string } = {}
+	): Promise<DiscoveredGroup[]> {
 		return (await this.send('listGroups', { filters })) as DiscoveredGroup[];
 	}
 
@@ -222,7 +235,8 @@ export class GatewayStateStore {
 		try {
 			raw = await readFile(this.stateFilePath);
 			parsed = JSON.parse(raw.toString('utf8')) as PersistedState;
-			if (parsed.version !== 1) throw new Error(`Unsupported gateway state version: ${parsed.version}`);
+			if (parsed.version !== 1)
+				throw new Error(`Unsupported gateway state version: ${parsed.version}`);
 		} catch (error) {
 			throw new Error(
 				`Gateway state migration aborted; legacy file kept in place: ${
@@ -286,7 +300,14 @@ export class GatewayStateStore {
 
 interface PersistedState {
 	version: number;
-	replays?: Record<string, { state: string; expiresAt: number; reply?: Pick<GatewayReply, 'chunks' | 'isError' | 'reason'> }>;
+	replays?: Record<
+		string,
+		{
+			state: string;
+			expiresAt: number;
+			reply?: Pick<GatewayReply, 'chunks' | 'isError' | 'reason'>;
+		}
+	>;
 	connections?: Record<string, ConnectionSnapshot>;
 	groups?: Record<string, DiscoveredGroup>;
 }

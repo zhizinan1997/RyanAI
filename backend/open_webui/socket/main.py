@@ -1474,7 +1474,6 @@ def merge_message_files(files: list, existing_files: list) -> list:
     return files
 
 
-
 async def _make_channel_emitter(request_info):
     """Event emitter that routes pipeline output to a channel message.
 

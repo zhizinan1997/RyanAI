@@ -36,14 +36,18 @@ export async function collectAccountCheckpoint(
 			const content = await readFile(path.join(stateDir, relativePath));
 			total += content.length;
 			if (total > MAX_ACCOUNT_CHECKPOINT_BYTES) throw new Error('account_checkpoint_too_large');
-			files.push({ path: relativePath.split(path.sep).join('/'), base64: content.toString('base64') });
+			files.push({
+				path: relativePath.split(path.sep).join('/'),
+				base64: content.toString('base64')
+			});
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
 		}
 	}
 	if (files.length === 0) return undefined;
 	const payload = Buffer.from(JSON.stringify({ version: 1, files } satisfies CheckpointDocument));
-	if (payload.length > MAX_ACCOUNT_CHECKPOINT_BYTES) throw new Error('account_checkpoint_too_large');
+	if (payload.length > MAX_ACCOUNT_CHECKPOINT_BYTES)
+		throw new Error('account_checkpoint_too_large');
 	return { payload, sha256: createHash('sha256').update(payload).digest('hex') };
 }
 
@@ -52,13 +56,22 @@ export async function restoreAccountCheckpoint(
 	accountKey: string,
 	payload: Buffer
 ): Promise<void> {
-	if (payload.length > MAX_ACCOUNT_CHECKPOINT_BYTES) throw new Error('account_checkpoint_too_large');
+	if (payload.length > MAX_ACCOUNT_CHECKPOINT_BYTES)
+		throw new Error('account_checkpoint_too_large');
 	const document = JSON.parse(payload.toString('utf8')) as CheckpointDocument;
-	if (document.version !== 1 || !Array.isArray(document.files)) throw new Error('invalid_account_checkpoint');
-	const allowed = new Set(checkpointPaths(accountKey).map((entry) => entry.split(path.sep).join('/')));
+	if (document.version !== 1 || !Array.isArray(document.files))
+		throw new Error('invalid_account_checkpoint');
+	const allowed = new Set(
+		checkpointPaths(accountKey).map((entry) => entry.split(path.sep).join('/'))
+	);
 	let total = 0;
 	for (const file of document.files) {
-		if (!file || typeof file.path !== 'string' || typeof file.base64 !== 'string' || !allowed.has(file.path)) {
+		if (
+			!file ||
+			typeof file.path !== 'string' ||
+			typeof file.base64 !== 'string' ||
+			!allowed.has(file.path)
+		) {
 			throw new Error('invalid_account_checkpoint_path');
 		}
 		const content = Buffer.from(file.base64, 'base64');
@@ -136,8 +149,7 @@ export async function migrateIsolatedWeixinState(options: {
 }): Promise<void> {
 	const ids = [...new Set(options.accountIds.filter(Boolean))];
 	if (ids.length === 0) return;
-	const containsAccountId = (fileName: string): boolean =>
-		ids.some((id) => fileName.includes(id));
+	const containsAccountId = (fileName: string): boolean => ids.some((id) => fileName.includes(id));
 	try {
 		const copiedAccounts = await copyMissingFiles(
 			path.join(options.isolatedStateDir, 'openclaw-weixin', 'accounts'),

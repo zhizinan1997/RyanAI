@@ -64,9 +64,7 @@ def bot_gateway_credential_master_key() -> bytes:
                 'BOT_GATEWAY_CREDENTIAL_MASTER_KEY must be 64 hex characters or base64'
             ) from exc
     if len(key) != CREDENTIAL_KEY_BYTES:
-        raise BotGatewayCredentialError(
-            'BOT_GATEWAY_CREDENTIAL_MASTER_KEY must decode to exactly 32 bytes'
-        )
+        raise BotGatewayCredentialError('BOT_GATEWAY_CREDENTIAL_MASTER_KEY must decode to exactly 32 bytes')
     return key
 
 
@@ -118,8 +116,7 @@ def credential_account_digest(channel: str, account_key: str) -> str:
 def _credential_aad(connection_id: str, channel: str, key_version: int) -> bytes:
     channel = _normalize_channel(channel)
     return (
-        f'{CREDENTIAL_AAD_PREFIX}:{connection_id}:{channel}:'
-        f'schema_v{CREDENTIAL_SCHEMA_VERSION}:key_v{key_version}'
+        f'{CREDENTIAL_AAD_PREFIX}:{connection_id}:{channel}:schema_v{CREDENTIAL_SCHEMA_VERSION}:key_v{key_version}'
     ).encode()
 
 
@@ -182,13 +179,9 @@ def decrypt_bot_credentials(
         raise BotGatewayCredentialError('invalid credential envelope iv')
     aad = _credential_aad(connection_id, channel, key_version)
     try:
-        plaintext = AESGCM(_derive_key('credential-encryption', key_version)).decrypt(
-            iv, ciphertext + tag, aad
-        )
+        plaintext = AESGCM(_derive_key('credential-encryption', key_version)).decrypt(iv, ciphertext + tag, aad)
     except Exception as exc:
-        raise BotGatewayCredentialError(
-            'credential decryption failed: wrong master key or tampered envelope'
-        ) from exc
+        raise BotGatewayCredentialError('credential decryption failed: wrong master key or tampered envelope') from exc
     try:
         credentials = json.loads(plaintext.decode())
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -215,9 +208,7 @@ def extract_account_key(channel: str, credentials: dict[str, Any]) -> str:
         # an existing, live account is never mistaken for an invalid credential.
         account_key = credentials.get('app_id', credentials.get('appId'))
     if not account_key or not isinstance(account_key, str):
-        raise BotGatewayCredentialError(
-            f'channel {channel} credentials are missing the account identity key'
-        )
+        raise BotGatewayCredentialError(f'channel {channel} credentials are missing the account identity key')
     return _normalize_account_key(channel, account_key)
 
 

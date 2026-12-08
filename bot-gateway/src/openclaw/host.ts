@@ -1,7 +1,17 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { copyFile, cp, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import {
+	copyFile,
+	cp,
+	mkdir,
+	readFile,
+	readdir,
+	rename,
+	rm,
+	unlink,
+	writeFile
+} from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -263,7 +273,9 @@ export class OpenClawHost {
 		const pid = this.child?.pid;
 		if (!pid) return {};
 		try {
-			const residentPages = Number((await readFile(`/proc/${pid}/statm`, 'utf8')).trim().split(/\s+/)[1]);
+			const residentPages = Number(
+				(await readFile(`/proc/${pid}/statm`, 'utf8')).trim().split(/\s+/)[1]
+			);
 			return { pid, ...(Number.isFinite(residentPages) ? { rssBytes: residentPages * 4096 } : {}) };
 		} catch {
 			return { pid };
@@ -322,7 +334,7 @@ export class OpenClawHost {
 				recursive: true,
 				mode: 0o700
 			})
-			]);
+		]);
 
 		await this.seedManagedWeixinProject();
 		await withOpenClawEnv(
@@ -425,9 +437,9 @@ export class OpenClawHost {
 	}
 
 	async stop(): Promise<void> {
-			const child = this.child;
-			this.child = undefined;
-			if (!child || child.exitCode !== null) return;
+		const child = this.child;
+		this.child = undefined;
+		if (!child || child.exitCode !== null) return;
 		killProcessTree(child, 'SIGTERM');
 		const exited = new Promise<boolean>((resolve) => {
 			child.once('exit', () => resolve(true));
@@ -436,7 +448,7 @@ export class OpenClawHost {
 			killProcessTree(child, 'SIGKILL');
 			await Promise.race([exited, wait(2_000)]);
 		}
-			this.detail = 'OpenClaw host is stopped';
+		this.detail = 'OpenClaw host is stopped';
 	}
 
 	async clearCredentials(): Promise<void> {
@@ -454,7 +466,8 @@ export class OpenClawHost {
 	): Promise<void> {
 		await this.serialize(async () => {
 			await this.stop();
-			if (this.shard) await this.startShard(this.shard.shardId, this.shard.channel, this.shard.members);
+			if (this.shard)
+				await this.startShard(this.shard.shardId, this.shard.channel, this.shard.members);
 			else await this.start(credentials, channelEnabled);
 		});
 	}
@@ -496,9 +509,7 @@ export class OpenClawHost {
 			const payload = JSON.parse(output) as Record<string, unknown>;
 			const accountsByChannel = firstRecord(payload.channelAccounts);
 			const accounts = accountsByChannel?.[channelId];
-			const account = accountKey
-				? accountRecordFor(accounts, accountKey)
-				: firstRecord(accounts);
+			const account = accountKey ? accountRecordFor(accounts, accountKey) : firstRecord(accounts);
 			const summaryByChannel = firstRecord(payload.channels);
 			const summary = firstRecord(summaryByChannel?.[channelId]);
 			if (accountKey && !account) {
@@ -523,25 +534,26 @@ export class OpenClawHost {
 					bool(account?.configured) || (!accountKey && bool(summary?.configured)) || configured,
 				running,
 				connected,
-				accountId: text(account?.accountId) || (!accountKey ? text(summary?.accountId) : accountKey),
+				accountId:
+					text(account?.accountId) || (!accountKey ? text(summary?.accountId) : accountKey),
 				lastError
 			};
-			} catch (error) {
-				this.logger.warn('OpenClaw channel status probe failed', {
-					channel,
-					...safeErrorFields(error)
-				});
-				const running = this.isRunning();
-				// A busy channel can time out the CLI probe while it is still receiving
-				// messages. Keep a live, configured host online until a successful probe
-				// reports a real channel error; otherwise a transient CLI failure makes
-				// the administrator view disagree with a bot that is replying normally.
-				return {
-					configured,
-					running,
-					connected: configured && running
-				};
-			}
+		} catch (error) {
+			this.logger.warn('OpenClaw channel status probe failed', {
+				channel,
+				...safeErrorFields(error)
+			});
+			const running = this.isRunning();
+			// A busy channel can time out the CLI probe while it is still receiving
+			// messages. Keep a live, configured host online until a successful probe
+			// reports a real channel error; otherwise a transient CLI failure makes
+			// the administrator view disagree with a bot that is replying normally.
+			return {
+				configured,
+				running,
+				connected: configured && running
+			};
+		}
 	}
 
 	/**
@@ -576,7 +588,8 @@ export class OpenClawHost {
 		}
 	}
 
-	private async verifyPackages(): Promise<Record<string, PackageInfo>> {		const entries = await Promise.all(
+	private async verifyPackages(): Promise<Record<string, PackageInfo>> {
+		const entries = await Promise.all(
 			Object.entries(PINNED_PACKAGES).map(async ([name, expected]) => {
 				const info = await resolvePackageInfo(name);
 				if (info.version !== expected) throw new Error(`Pinned package mismatch for ${name}`);
@@ -595,7 +608,8 @@ export class OpenClawHost {
 			throw error;
 		}
 		for (const entry of entries) {
-			if (!entry.isDirectory() || !entry.name.startsWith('tencent-weixin-openclaw-weixin-')) continue;
+			if (!entry.isDirectory() || !entry.name.startsWith('tencent-weixin-openclaw-weixin-'))
+				continue;
 			const projectRoot = path.join(projectsRoot, entry.name);
 			try {
 				const metadata = JSON.parse(
@@ -635,9 +649,7 @@ export class OpenClawHost {
 		// A shard lives under <root>/shards/<shardId>/state; its grandparent root
 		// still holds the old isolated per-connection trees worth seeding from.
 		const searchRoots =
-			path.basename(levelRoot) === 'shards'
-				? [levelRoot, path.dirname(levelRoot)]
-				: [levelRoot];
+			path.basename(levelRoot) === 'shards' ? [levelRoot, path.dirname(levelRoot)] : [levelRoot];
 		for (const searchRoot of searchRoots) {
 			let connectionDirs;
 			try {
@@ -660,7 +672,9 @@ export class OpenClawHost {
 				await cp(sourceProject, path.join(projectsRoot, path.basename(sourceProject)), {
 					recursive: true
 				});
-				this.logger.info('Seeded managed WeChat plugin dependencies from an existing isolated host');
+				this.logger.info(
+					'Seeded managed WeChat plugin dependencies from an existing isolated host'
+				);
 				return;
 			}
 		}
@@ -784,8 +798,8 @@ export class OpenClawHost {
 			BOT_GATEWAY_INTERNAL_PORT: String(this.config.internalPort),
 			BOT_GATEWAY_HMAC_SECRET: this.shard
 				? this.config.coordinationMode === 'redis' &&
-						this.config.openClawNodeId &&
-						this.config.openClawLeaseEpoch !== undefined
+					this.config.openClawNodeId &&
+					this.config.openClawLeaseEpoch !== undefined
 					? deriveLeaseBridgeSecret(
 							this.config.hmacSecret,
 							this.shard.shardId,

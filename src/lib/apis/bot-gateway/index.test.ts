@@ -96,9 +96,9 @@ describe('bot gateway API contract', () => {
 	});
 
 	it('normalizes user QQ credential responses and keeps the user endpoint contract', async () => {
-		const fetchMock = vi.fn().mockResolvedValue(
-			jsonResponse({ channel: 'qq', configured: true, status: 'degraded' })
-		);
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValue(jsonResponse({ channel: 'qq', configured: true, status: 'degraded' }));
 		vi.stubGlobal('fetch', fetchMock);
 
 		const connection = await setBotGatewayUserQQCredentials('token', {
@@ -107,7 +107,9 @@ describe('bot gateway API contract', () => {
 		});
 
 		expect(connection).toMatchObject({ channel: 'qq', configured: true, status: 'degraded' });
-		expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/bot-gateway\/user\/connections\/qq\/credentials$/);
+		expect(String(fetchMock.mock.calls[0][0])).toMatch(
+			/\/bot-gateway\/user\/connections\/qq\/credentials$/
+		);
 	});
 
 	it('returns complete admin binding state while dropping undeclared fields', async () => {

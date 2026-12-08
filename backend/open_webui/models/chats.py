@@ -766,16 +766,20 @@ class ChatTable:
         """
         async with get_async_db_context(db) as session:
             titles = (
-                await session.execute(
-                    select(Chat.title).where(
-                        Chat.user_id == user_id,
-                        Chat.created_at >= day_start,
-                        Chat.created_at < day_end,
-                        Chat.meta['source'].as_string() == 'bot_gateway',
-                        Chat.meta['channel'].as_string() == channel,
+                (
+                    await session.execute(
+                        select(Chat.title).where(
+                            Chat.user_id == user_id,
+                            Chat.created_at >= day_start,
+                            Chat.created_at < day_end,
+                            Chat.meta['source'].as_string() == 'bot_gateway',
+                            Chat.meta['channel'].as_string() == channel,
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             highest = 0
             for title in titles:
                 match = BOT_CHAT_TITLE_SEQUENCE_PATTERN.search(title or '')

@@ -54,7 +54,9 @@ describe('chatError', () => {
 			category: 'unprocessable_request'
 		});
 		expect(
-			normalizeAIError('The image requires 33075 patches after processing, exceeding the limit of 30000')
+			normalizeAIError(
+				'The image requires 33075 patches after processing, exceeding the limit of 30000'
+			)
 		).toMatchObject({ category: 'image_too_large' });
 		expect(normalizeAIError('单次对话最多支持 8 个附件')).toMatchObject({
 			category: 'too_many_attachments'

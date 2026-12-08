@@ -15,7 +15,10 @@ export interface RyanAiTransport {
 export class RyanAiTransportError extends Error {
 	readonly retryable: boolean;
 
-	constructor(readonly code: string, cause?: unknown) {
+	constructor(
+		readonly code: string,
+		cause?: unknown
+	) {
 		super(code, cause === undefined ? undefined : { cause });
 		this.name = 'RyanAiTransportError';
 		const status = /^http_(\d{3})$/.exec(code)?.[1];
@@ -97,7 +100,10 @@ export function buildEventMultipart(event: GatewayInboundEvent): MultipartBody {
 	);
 }
 
-export async function readResponseTextLimited(response: Response, maxBytes: number): Promise<string> {
+export async function readResponseTextLimited(
+	response: Response,
+	maxBytes: number
+): Promise<string> {
 	if (!response.body) return '';
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder();
@@ -213,9 +219,7 @@ export class RyanAiClient implements RyanAiTransport {
 				!Array.isArray(parsed.reply.messages) ||
 				parsed.reply.messages.length === 0 ||
 				parsed.reply.messages.length > 20 ||
-				parsed.reply.messages.some(
-					(message) => typeof message !== 'string' || message.length === 0
-				)
+				parsed.reply.messages.some((message) => typeof message !== 'string' || message.length === 0)
 			) {
 				throw new RyanAiTransportError('invalid_reply_messages');
 			}

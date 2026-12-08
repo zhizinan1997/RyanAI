@@ -77,11 +77,7 @@
 </script>
 
 {#if renderedImageSource}
-	<img
-		class="size-full object-contain"
-		src={imageSource(value ?? '')}
-		{alt}
-	/>
+	<img class="size-full object-contain" src={imageSource(value ?? '')} {alt} />
 {:else}
 	<div bind:this={container} class="size-full" role="img" aria-label={alt}></div>
 {/if}

@@ -4,7 +4,11 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { OpenClawAdapter, type ShardHostController } from '../src/adapters/openclaw.js';
-import { deriveLeaseBridgeSecret, deriveShardBridgeSecret, type GatewayConfig } from '../src/config.js';
+import {
+	deriveLeaseBridgeSecret,
+	deriveShardBridgeSecret,
+	type GatewayConfig
+} from '../src/config.js';
 import type { GatewayControlPlaneClient } from '../src/control-plane-client.js';
 import type { GatewayCoordinator, ShardLease } from '../src/coordination.js';
 import { withOpenClawEnv } from '../src/openclaw/env-mutex.js';
@@ -15,7 +19,10 @@ import {
 	type OpenClawShardMember
 } from '../src/openclaw/host.js';
 import { normalizeMessageHook } from '../src/openclaw/normalize.js';
-import type { PendingOfficialLogin, WeixinLoginCredential } from '../src/openclaw/official-login.js';
+import type {
+	PendingOfficialLogin,
+	WeixinLoginCredential
+} from '../src/openclaw/official-login.js';
 import {
 	assignShard,
 	collectAccountCheckpoint,
@@ -70,9 +77,7 @@ class FakeShardHost implements ShardHostController {
 	}
 
 	async status(_channel: Channel, accountKey?: string): Promise<OpenClawAccountStatus> {
-		const member = accountKey
-			? await this.memberForAccount(accountKey)
-			: this.members[0];
+		const member = accountKey ? await this.memberForAccount(accountKey) : this.members[0];
 		const alive = this.running && Boolean(member);
 		return {
 			configured: Boolean(member),
@@ -198,12 +203,16 @@ class FakeRedisCoordinator implements GatewayCoordinator {
 			value: `lease-${this.epoch}`
 		};
 	}
-	async renew(): Promise<boolean> { return true; }
+	async renew(): Promise<boolean> {
+		return true;
+	}
 	async release(lease: ShardLease): Promise<boolean> {
 		this.events.push(`release:${lease.shardId}:${lease.epoch}`);
 		return true;
 	}
-	async current(): Promise<ShardLease | undefined> { return undefined; }
+	async current(): Promise<ShardLease | undefined> {
+		return undefined;
+	}
 	async setDraining(): Promise<void> {}
 	setSnapshotProvider(): void {}
 }
@@ -218,10 +227,7 @@ test('shard assignment fills a shard to capacity before opening the next one', (
 		...(shardId ? { shardId } : {})
 	});
 	assert.equal(assignShard('wechat', [], 2), shardIdFor('wechat', 0));
-	assert.equal(
-		assignShard('wechat', [snapshot('a', 'wechat-shard-000')], 2),
-		'wechat-shard-000'
-	);
+	assert.equal(assignShard('wechat', [snapshot('a', 'wechat-shard-000')], 2), 'wechat-shard-000');
 	assert.equal(
 		assignShard(
 			'wechat',
@@ -240,8 +246,16 @@ test('shard assignment fills a shard to capacity before opening the next one', (
 test('two WeChat accounts restore onto one shared shard process with account routing keys', async () => {
 	const fixture = await sharedFixture({
 		connections: [
-			{ id: 'bot-wechat-u1', channel: 'wechat', credentials: { accountId: 'wx-alpha', botToken: 't1' } },
-			{ id: 'bot-wechat-u2', channel: 'wechat', credentials: { accountId: 'wx-beta', botToken: 't2' } }
+			{
+				id: 'bot-wechat-u1',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-alpha', botToken: 't1' }
+			},
+			{
+				id: 'bot-wechat-u2',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-beta', botToken: 't2' }
+			}
 		]
 	});
 	await fixture.adapter.start();
@@ -250,10 +264,10 @@ test('two WeChat accounts restore onto one shared shard process with account rou
 		const host = fixture.shardHosts[0]!;
 		assert.equal(host.startCount, 1);
 		assert.equal(host.shardId, 'wechat-shard-000');
-		assert.deepEqual(
-			host.members.map((member) => member.connectionId).sort(),
-			['bot-wechat-u1', 'bot-wechat-u2']
-		);
+		assert.deepEqual(host.members.map((member) => member.connectionId).sort(), [
+			'bot-wechat-u1',
+			'bot-wechat-u2'
+		]);
 		const first = await fixture.state.getConnection('bot-wechat-u1');
 		const second = await fixture.state.getConnection('bot-wechat-u2');
 		assert.equal(first?.shardId, 'wechat-shard-000');
@@ -273,8 +287,16 @@ test('shard capacity overflow opens a second shard', async () => {
 	const fixture = await sharedFixture({
 		capacity: 1,
 		connections: [
-			{ id: 'bot-wechat-u1', channel: 'wechat', credentials: { accountId: 'wx-alpha', botToken: 't1' } },
-			{ id: 'bot-wechat-u2', channel: 'wechat', credentials: { accountId: 'wx-beta', botToken: 't2' } }
+			{
+				id: 'bot-wechat-u1',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-alpha', botToken: 't1' }
+			},
+			{
+				id: 'bot-wechat-u2',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-beta', botToken: 't2' }
+			}
 		]
 	});
 	await fixture.adapter.start();
@@ -282,8 +304,8 @@ test('shard capacity overflow opens a second shard', async () => {
 		assert.equal(fixture.shardHosts.length, 2);
 		const shardIds = new Set(
 			await Promise.all(
-				['bot-wechat-u1', 'bot-wechat-u2'].map(async (id) =>
-					(await fixture.state.getConnection(id))?.shardId
+				['bot-wechat-u1', 'bot-wechat-u2'].map(
+					async (id) => (await fixture.state.getConnection(id))?.shardId
 				)
 			)
 		);
@@ -318,8 +340,16 @@ test('QQ shard members are keyed by connection id so events carry the owning con
 test('logging out one member keeps the sibling account served and frees the slot', async () => {
 	const fixture = await sharedFixture({
 		connections: [
-			{ id: 'bot-wechat-u1', channel: 'wechat', credentials: { accountId: 'wx-alpha', botToken: 't1' } },
-			{ id: 'bot-wechat-u2', channel: 'wechat', credentials: { accountId: 'wx-beta', botToken: 't2' } }
+			{
+				id: 'bot-wechat-u1',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-alpha', botToken: 't1' }
+			},
+			{
+				id: 'bot-wechat-u2',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-beta', botToken: 't2' }
+			}
 		]
 	});
 	await fixture.adapter.start();
@@ -345,8 +375,16 @@ test('logging out one member keeps the sibling account served and frees the slot
 test('deleting one member resyncs the shard without stopping it for the sibling', async () => {
 	const fixture = await sharedFixture({
 		connections: [
-			{ id: 'bot-wechat-u1', channel: 'wechat', credentials: { accountId: 'wx-alpha', botToken: 't1' } },
-			{ id: 'bot-wechat-u2', channel: 'wechat', credentials: { accountId: 'wx-beta', botToken: 't2' } }
+			{
+				id: 'bot-wechat-u1',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-alpha', botToken: 't1' }
+			},
+			{
+				id: 'bot-wechat-u2',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-beta', botToken: 't2' }
+			}
 		]
 	});
 	await fixture.adapter.start();
@@ -368,8 +406,16 @@ test('deleting one member resyncs the shard without stopping it for the sibling'
 test('duplicate stored credentials restore only one member and stay quarantined', async () => {
 	const fixture = await sharedFixture({
 		connections: [
-			{ id: 'bot-wechat-u1', channel: 'wechat', credentials: { accountId: 'wx-alpha', botToken: 't1' } },
-			{ id: 'bot-wechat-u2', channel: 'wechat', credentials: { accountId: 'wx-alpha', botToken: 't2' } }
+			{
+				id: 'bot-wechat-u1',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-alpha', botToken: 't1' }
+			},
+			{
+				id: 'bot-wechat-u2',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-alpha', botToken: 't2' }
+			}
 		]
 	});
 	await fixture.adapter.start();
@@ -401,7 +447,11 @@ test('a bot account already bound to another connection is rejected at QR comple
 	});
 	const fixture = await sharedFixture({
 		connections: [
-			{ id: 'bot-wechat-u1', channel: 'wechat', credentials: { accountId: 'wx-alpha', botToken: 't1' } },
+			{
+				id: 'bot-wechat-u1',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-alpha', botToken: 't1' }
+			},
 			{ id: 'bot-wechat-u2', channel: 'wechat' }
 		],
 		startWeixinLogin: async () => ({
@@ -481,10 +531,11 @@ test('shared shard membership changes are debounced into one restart', async () 
 			})
 		]);
 		assert.equal(host.restartCount, 1);
-		assert.deepEqual(
-			host.members.map((member) => member.connectionId).sort(),
-			['bot-qq-u1', 'bot-qq-u2', 'bot-qq-u3']
-		);
+		assert.deepEqual(host.members.map((member) => member.connectionId).sort(), [
+			'bot-qq-u1',
+			'bot-qq-u2',
+			'bot-qq-u3'
+		]);
 	} finally {
 		await fixture.adapter.stop();
 		await rm(fixture.dataDir, { recursive: true, force: true });
@@ -494,7 +545,11 @@ test('shared shard membership changes are debounced into one restart', async () 
 test('the supervisor restarts a crashed shard and only its members degrade', async () => {
 	const fixture = await sharedFixture({
 		connections: [
-			{ id: 'bot-wechat-u1', channel: 'wechat', credentials: { accountId: 'wx-alpha', botToken: 't1' } },
+			{
+				id: 'bot-wechat-u1',
+				channel: 'wechat',
+				credentials: { accountId: 'wx-alpha', botToken: 't1' }
+			},
 			{ id: 'bot-qq-u1', channel: 'qq', credentials: { app_id: 'app-1', app_secret: 'secret-1' } }
 		]
 	});
@@ -531,7 +586,10 @@ test('desired-state reconciliation stops a shard after its final member is remov
 		await fixture.state.deleteConnection('bot-qq-u1');
 		await fixture.adapter.reconcile();
 		assert.equal(host.running, false);
-		assert.deepEqual(host.members.map((member) => member.connectionId), ['bot-qq-u1']);
+		assert.deepEqual(
+			host.members.map((member) => member.connectionId),
+			['bot-qq-u1']
+		);
 	} finally {
 		await fixture.adapter.stop();
 		await rm(fixture.dataDir, { recursive: true, force: true });
@@ -564,10 +622,7 @@ test('Redis mode acquires the shard lease before fetching authoritative credenti
 	});
 	await fixture.adapter.start();
 	try {
-		assert.deepEqual(events.slice(0, 2), [
-			'acquire:qq-shard-000:0',
-			'credential:bot-qq-u1'
-		]);
+		assert.deepEqual(events.slice(0, 2), ['acquire:qq-shard-000:0', 'credential:bot-qq-u1']);
 		assert.equal(fixture.shardHosts[0]!.members[0]!.qq?.appId, 'fresh-app');
 	} finally {
 		await fixture.adapter.stop();
@@ -610,9 +665,10 @@ test('a new assignment generation recreates the shard host with a new lease epoc
 		assert.equal(fixture.hostConfigs[0]!.openClawLeaseEpoch, 1);
 		assert.equal(fixture.hostConfigs[1]!.openClawLeaseEpoch, 2);
 		assert.equal(fixture.hostConfigs[1]!.openClawAssignmentGeneration, 1);
-		assert.deepEqual(coordinator.events.filter((event) => event.startsWith('release:')), [
-			'release:qq-shard-000:1'
-		]);
+		assert.deepEqual(
+			coordinator.events.filter((event) => event.startsWith('release:')),
+			['release:qq-shard-000:1']
+		);
 	} finally {
 		await fixture.adapter.stop();
 		await rm(fixture.dataDir, { recursive: true, force: true });
@@ -811,7 +867,13 @@ test('a shard host writes the multi-account QQ config and shard child environmen
 			load: { paths: string[] };
 			entries: Record<string, { enabled: boolean }>;
 		};
-		channels: { qqbot: { enabled: boolean; appId?: string; accounts: Record<string, { appId: string; clientSecret: string; enabled: boolean }> } };
+		channels: {
+			qqbot: {
+				enabled: boolean;
+				appId?: string;
+				accounts: Record<string, { appId: string; clientSecret: string; enabled: boolean }>;
+			};
+		};
 	};
 	assert.deepEqual(written.plugins.allow, ['openclaw-qqbot', 'ryanai-bridge']);
 	assert.equal(written.plugins.load.paths[0], '/qqbot');
@@ -936,7 +998,10 @@ test('isolated WeChat account state migrates into the shard tree without clobber
 
 	// Present files stay untouched; missing per-account files are copied; foreign
 	// accounts are left behind.
-	assert.equal(await readFile(path.join(existingTarget, 'wx-alpha.json'), 'utf8'), '{"token":"newer"}');
+	assert.equal(
+		await readFile(path.join(existingTarget, 'wx-alpha.json'), 'utf8'),
+		'{"token":"newer"}'
+	);
 	assert.equal(
 		await readFile(path.join(existingTarget, 'wx-alpha.sync.json'), 'utf8'),
 		'{"cursor":42}'
@@ -958,9 +1023,18 @@ test('account checkpoints include only the per-account sync whitelist and restor
 	const target = path.join(dataDir, 'target');
 	await mkdir(path.join(source, 'openclaw-weixin', 'accounts'), { recursive: true });
 	await mkdir(path.join(source, 'credentials'), { recursive: true });
-	await writeFile(path.join(source, 'openclaw-weixin', 'accounts', 'wx-alpha.sync.json'), '{"cursor":42}');
-	await writeFile(path.join(source, 'openclaw-weixin', 'accounts', 'wx-alpha.json'), '{"token":"secret"}');
-	await writeFile(path.join(source, 'credentials', 'openclaw-weixin-wx-alpha-allowFrom.json'), '["friend"]');
+	await writeFile(
+		path.join(source, 'openclaw-weixin', 'accounts', 'wx-alpha.sync.json'),
+		'{"cursor":42}'
+	);
+	await writeFile(
+		path.join(source, 'openclaw-weixin', 'accounts', 'wx-alpha.json'),
+		'{"token":"secret"}'
+	);
+	await writeFile(
+		path.join(source, 'credentials', 'openclaw-weixin-wx-alpha-allowFrom.json'),
+		'["friend"]'
+	);
 
 	const checkpoint = await collectAccountCheckpoint(source, 'wx-alpha');
 	assert.ok(checkpoint);
@@ -972,7 +1046,10 @@ test('account checkpoints include only the per-account sync whitelist and restor
 		'{"cursor":42}'
 	);
 	assert.equal(
-		await readFile(path.join(target, 'credentials', 'openclaw-weixin-wx-alpha-allowFrom.json'), 'utf8'),
+		await readFile(
+			path.join(target, 'credentials', 'openclaw-weixin-wx-alpha-allowFrom.json'),
+			'utf8'
+		),
 		'["friend"]'
 	);
 	await assert.rejects(readFile(path.join(target, 'openclaw-weixin', 'accounts', 'wx-alpha.json')));

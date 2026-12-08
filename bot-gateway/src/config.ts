@@ -183,14 +183,24 @@ export function loadConfig(
 	const redisUrl = env.REDIS_URL?.trim();
 	const advertiseValue = env.BOT_GATEWAY_ADVERTISE_URL?.trim();
 	if (coordinationValue === 'redis' && (!redisUrl || !advertiseValue || nodeId === 'single-node')) {
-		throw new Error('Redis coordination requires REDIS_URL, BOT_GATEWAY_NODE_ID and BOT_GATEWAY_ADVERTISE_URL');
+		throw new Error(
+			'Redis coordination requires REDIS_URL, BOT_GATEWAY_NODE_ID and BOT_GATEWAY_ADVERTISE_URL'
+		);
 	}
 	const advertiseUrl = advertiseValue ? parseBaseUrl(advertiseValue) : undefined;
 	const leaseTtlMs = parseInteger(
-		'BOT_GATEWAY_LEASE_TTL_MS', env.BOT_GATEWAY_LEASE_TTL_MS, 45_000, 10_000, 300_000
+		'BOT_GATEWAY_LEASE_TTL_MS',
+		env.BOT_GATEWAY_LEASE_TTL_MS,
+		45_000,
+		10_000,
+		300_000
 	);
 	const leaseRenewMs = parseInteger(
-		'BOT_GATEWAY_LEASE_RENEW_MS', env.BOT_GATEWAY_LEASE_RENEW_MS, 15_000, 1_000, 120_000
+		'BOT_GATEWAY_LEASE_RENEW_MS',
+		env.BOT_GATEWAY_LEASE_RENEW_MS,
+		15_000,
+		1_000,
+		120_000
 	);
 	if (coordinationValue === 'redis' && leaseRenewMs > leaseTtlMs - 5_000) {
 		throw new Error('BOT_GATEWAY_LEASE_RENEW_MS must leave at least 5000ms before lease expiry');
@@ -222,22 +232,42 @@ export function loadConfig(
 		256 * 1024 * 1024
 	);
 	const maxGlobalActiveEvents = parseInteger(
-		'BOT_GATEWAY_MAX_GLOBAL_ACTIVE_EVENTS', env.BOT_GATEWAY_MAX_GLOBAL_ACTIVE_EVENTS, 16, 1, 1_000
+		'BOT_GATEWAY_MAX_GLOBAL_ACTIVE_EVENTS',
+		env.BOT_GATEWAY_MAX_GLOBAL_ACTIVE_EVENTS,
+		16,
+		1,
+		1_000
 	);
 	const maxConnectionActiveEvents = parseInteger(
-		'BOT_GATEWAY_MAX_CONNECTION_ACTIVE_EVENTS', env.BOT_GATEWAY_MAX_CONNECTION_ACTIVE_EVENTS, 4, 1, 1_000
+		'BOT_GATEWAY_MAX_CONNECTION_ACTIVE_EVENTS',
+		env.BOT_GATEWAY_MAX_CONNECTION_ACTIVE_EVENTS,
+		4,
+		1,
+		1_000
 	);
 	if (maxConnectionActiveEvents > maxGlobalActiveEvents) {
-		throw new Error('BOT_GATEWAY_MAX_CONNECTION_ACTIVE_EVENTS must not exceed the global active limit');
+		throw new Error(
+			'BOT_GATEWAY_MAX_CONNECTION_ACTIVE_EVENTS must not exceed the global active limit'
+		);
 	}
 	const maxGlobalQueuedEvents = parseInteger(
-		'BOT_GATEWAY_MAX_GLOBAL_QUEUED_EVENTS', env.BOT_GATEWAY_MAX_GLOBAL_QUEUED_EVENTS, 1_000, 1, 100_000
+		'BOT_GATEWAY_MAX_GLOBAL_QUEUED_EVENTS',
+		env.BOT_GATEWAY_MAX_GLOBAL_QUEUED_EVENTS,
+		1_000,
+		1,
+		100_000
 	);
 	const maxConnectionQueuedEvents = parseInteger(
-		'BOT_GATEWAY_MAX_CONNECTION_QUEUED_EVENTS', env.BOT_GATEWAY_MAX_CONNECTION_QUEUED_EVENTS, 100, 1, 100_000
+		'BOT_GATEWAY_MAX_CONNECTION_QUEUED_EVENTS',
+		env.BOT_GATEWAY_MAX_CONNECTION_QUEUED_EVENTS,
+		100,
+		1,
+		100_000
 	);
 	if (maxConnectionQueuedEvents > maxGlobalQueuedEvents) {
-		throw new Error('BOT_GATEWAY_MAX_CONNECTION_QUEUED_EVENTS must not exceed the global queued limit');
+		throw new Error(
+			'BOT_GATEWAY_MAX_CONNECTION_QUEUED_EVENTS must not exceed the global queued limit'
+		);
 	}
 
 	const hmacSecret = enabled
@@ -351,14 +381,25 @@ export function loadConfig(
 		maxGlobalQueuedEvents,
 		maxConnectionQueuedEvents,
 		maxQueuedPayloadBytes: parseInteger(
-			'BOT_GATEWAY_MAX_QUEUED_PAYLOAD_BYTES', env.BOT_GATEWAY_MAX_QUEUED_PAYLOAD_BYTES,
-			128 * 1024 * 1024, 1, 2 * 1024 * 1024 * 1024
+			'BOT_GATEWAY_MAX_QUEUED_PAYLOAD_BYTES',
+			env.BOT_GATEWAY_MAX_QUEUED_PAYLOAD_BYTES,
+			128 * 1024 * 1024,
+			1,
+			2 * 1024 * 1024 * 1024
 		),
 		maxQueueWaitMs: parseInteger(
-			'BOT_GATEWAY_MAX_QUEUE_WAIT_MS', env.BOT_GATEWAY_MAX_QUEUE_WAIT_MS, 30_000, 100, 600_000
+			'BOT_GATEWAY_MAX_QUEUE_WAIT_MS',
+			env.BOT_GATEWAY_MAX_QUEUE_WAIT_MS,
+			30_000,
+			100,
+			600_000
 		),
 		shutdownGraceMs: parseInteger(
-			'BOT_GATEWAY_SHUTDOWN_GRACE_MS', env.BOT_GATEWAY_SHUTDOWN_GRACE_MS, 30_000, 0, 600_000
+			'BOT_GATEWAY_SHUTDOWN_GRACE_MS',
+			env.BOT_GATEWAY_SHUTDOWN_GRACE_MS,
+			30_000,
+			0,
+			600_000
 		),
 		maxInputTextChars: parseInteger(
 			'BOT_GATEWAY_MAX_INPUT_TEXT_CHARS',

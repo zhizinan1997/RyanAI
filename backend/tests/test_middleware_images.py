@@ -39,4 +39,3 @@ class ConvertUrlImagesToBase64Tests(IsolatedAsyncioTestCase):
             result = await convert_url_images_to_base64(form_data)
 
         self.assertEqual(result['messages'][0]['content'], [image])
-

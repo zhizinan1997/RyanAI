@@ -118,11 +118,10 @@ export class FairConnectionQueue {
 			(this.activeByConnection.get(connectionId) ?? 0) >= this.limits.maxConnectionActive ||
 			this.queued > 0;
 		if (
-			mustWait && (
-				this.queued >= this.limits.maxGlobalQueued ||
+			mustWait &&
+			(this.queued >= this.limits.maxGlobalQueued ||
 				connectionQueued >= this.limits.maxConnectionQueued ||
-				this.queuedBytes + bytes > this.limits.maxQueuedBytes
-			)
+				this.queuedBytes + bytes > this.limits.maxQueuedBytes)
 		) {
 			return Promise.reject(new QueueAdmissionError('queue_overloaded'));
 		}
@@ -145,7 +144,10 @@ export class FairConnectionQueue {
 			queue.push(entry as FairTask<unknown>);
 			this.queued += 1;
 			this.queuedBytes += bytes;
-			entry.timer = setTimeout(() => this.expire(entry as FairTask<unknown>), this.limits.maxWaitMs);
+			entry.timer = setTimeout(
+				() => this.expire(entry as FairTask<unknown>),
+				this.limits.maxWaitMs
+			);
 			entry.timer.unref();
 			this.drain();
 		});
@@ -214,14 +216,17 @@ export class FairConnectionQueue {
 				entry.connectionId,
 				(this.activeByConnection.get(entry.connectionId) ?? 0) + 1
 			);
-			void entry.task().then(entry.resolve, entry.reject).finally(() => {
-				this.active -= 1;
-				const remaining = (this.activeByConnection.get(entry.connectionId) ?? 1) - 1;
-				if (remaining <= 0) this.activeByConnection.delete(entry.connectionId);
-				else this.activeByConnection.set(entry.connectionId, remaining);
-				this.drain();
-				this.checkIdle();
-			});
+			void entry
+				.task()
+				.then(entry.resolve, entry.reject)
+				.finally(() => {
+					this.active -= 1;
+					const remaining = (this.activeByConnection.get(entry.connectionId) ?? 1) - 1;
+					if (remaining <= 0) this.activeByConnection.delete(entry.connectionId);
+					else this.activeByConnection.set(entry.connectionId, remaining);
+					this.drain();
+					this.checkIdle();
+				});
 		}
 	}
 

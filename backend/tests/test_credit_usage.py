@@ -80,9 +80,7 @@ class CreditUsageTests(TestCase):
             {'role': 'assistant', 'content': []},
             {'role': 'user', 'content': [{'type': 'text', 'text': 'world'}]},
         ]
-        chunk = models_mod.ChatCompletionChunk.model_validate(
-            {'choices': [{'delta': {'content': 'ok'}}]}
-        )
+        chunk = models_mod.ChatCompletionChunk.model_validate({'choices': [{'delta': {'content': 'ok'}}]})
         cached = models_mod.CompletionUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
 
         is_official, result = calc.calculate_usage(
@@ -93,9 +91,7 @@ class CreditUsageTests(TestCase):
         )
 
         self.assertFalse(is_official)
-        expected_prompt = len(calc._encoder['gpt-4o'].encode('hello')) + len(
-            calc._encoder['gpt-4o'].encode('world')
-        )
+        expected_prompt = len(calc._encoder['gpt-4o'].encode('hello')) + len(calc._encoder['gpt-4o'].encode('world'))
         expected_completion = len(calc._encoder['gpt-4o'].encode('ok'))
         self.assertEqual(result.prompt_tokens, expected_prompt)
         self.assertEqual(result.completion_tokens, expected_completion)

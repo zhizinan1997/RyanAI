@@ -991,9 +991,7 @@ class BotGatewayTable:
                 delete(BotGatewayCredential).where(BotGatewayCredential.connection_id == connection_id)
             )
             await session.execute(
-                delete(BotGatewayAccountCheckpoint).where(
-                    BotGatewayAccountCheckpoint.connection_id == connection_id
-                )
+                delete(BotGatewayAccountCheckpoint).where(BotGatewayAccountCheckpoint.connection_id == connection_id)
             )
 
             runtime_config_keys = {
@@ -1045,35 +1043,23 @@ class BotGatewayTable:
             if await session.scalar(ownership_stmt) is None:
                 return False
 
-            binding_ids = select(BotGatewayBinding.id).where(
-                BotGatewayBinding.connection_id == connection_id
-            )
+            binding_ids = select(BotGatewayBinding.id).where(BotGatewayBinding.connection_id == connection_id)
+            await session.execute(delete(BotGatewayEvent).where(BotGatewayEvent.connection_id == connection_id))
             await session.execute(
-                delete(BotGatewayEvent).where(BotGatewayEvent.connection_id == connection_id)
-            )
-            await session.execute(
-                delete(BotGatewayConversation).where(
-                    BotGatewayConversation.connection_id == connection_id
-                )
+                delete(BotGatewayConversation).where(BotGatewayConversation.connection_id == connection_id)
             )
             await session.execute(
                 update(BotGatewayBindingCode)
                 .where(BotGatewayBindingCode.consumed_by_binding_id.in_(binding_ids))
                 .values(consumed_by_binding_id=None)
             )
-            await session.execute(
-                delete(BotGatewayBinding).where(BotGatewayBinding.connection_id == connection_id)
-            )
-            await session.execute(
-                delete(BotGatewayGroup).where(BotGatewayGroup.connection_id == connection_id)
-            )
+            await session.execute(delete(BotGatewayBinding).where(BotGatewayBinding.connection_id == connection_id))
+            await session.execute(delete(BotGatewayGroup).where(BotGatewayGroup.connection_id == connection_id))
             await session.execute(
                 delete(BotGatewayCredential).where(BotGatewayCredential.connection_id == connection_id)
             )
             await session.execute(
-                delete(BotGatewayAccountCheckpoint).where(
-                    BotGatewayAccountCheckpoint.connection_id == connection_id
-                )
+                delete(BotGatewayAccountCheckpoint).where(BotGatewayAccountCheckpoint.connection_id == connection_id)
             )
             await session.execute(
                 update(BotGatewayBindingHistory)

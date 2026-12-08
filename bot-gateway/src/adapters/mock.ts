@@ -13,7 +13,12 @@ import type {
 	MockEventInput,
 	QrCodeSnapshot
 } from '../types.js';
-import { AdapterError, type CreateConnectionInput, type LoginInput, type MockInjectableAdapter } from './types.js';
+import {
+	AdapterError,
+	type CreateConnectionInput,
+	type LoginInput,
+	type MockInjectableAdapter
+} from './types.js';
 
 export class MockAdapter implements MockInjectableAdapter {
 	readonly mode = 'mock' as const;
@@ -60,21 +65,28 @@ export class MockAdapter implements MockInjectableAdapter {
 	}
 
 	async createConnection(input: CreateConnectionInput): Promise<ConnectionSnapshot> {
-		if (input.channel !== 'wechat' && input.channel !== 'qq') throw new AdapterError('invalid_channel', 400);
+		if (input.channel !== 'wechat' && input.channel !== 'qq')
+			throw new AdapterError('invalid_channel', 400);
 		if (!input.ownerUserId?.trim()) throw new AdapterError('owner_user_id_required', 400);
 		const id = input.id || `${input.channel}-${randomBytes(8).toString('base64url')}`;
-		if (await this.state.getConnection(id)) throw new AdapterError('connection_already_exists', 409);
+		if (await this.state.getConnection(id))
+			throw new AdapterError('connection_already_exists', 409);
 		const snapshot: ConnectionSnapshot = {
-			id, channel: input.channel, ownerUserId: input.ownerUserId, enabled: input.enabled !== false,
+			id,
+			channel: input.channel,
+			ownerUserId: input.ownerUserId,
+			enabled: input.enabled !== false,
 			status: input.enabled === false ? 'disabled' : 'logged_out',
-			updatedAt: new Date().toISOString(), detail: 'Mock connection only'
+			updatedAt: new Date().toISOString(),
+			detail: 'Mock connection only'
 		};
 		await this.state.upsertConnection(snapshot);
 		return snapshot;
 	}
 
 	async deleteConnection(connectionId: string): Promise<void> {
-		if (!(await this.state.getConnection(connectionId))) throw new AdapterError('connection_not_found', 404);
+		if (!(await this.state.getConnection(connectionId)))
+			throw new AdapterError('connection_not_found', 404);
 		this.qrCodes.delete(connectionId);
 		await this.state.deleteConnection(connectionId);
 	}

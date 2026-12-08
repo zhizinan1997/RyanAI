@@ -38,15 +38,24 @@ function parseLease(shardId: string, value: string, ttl: number): ShardLease | u
 	try {
 		const parsed = JSON.parse(value) as Record<string, unknown>;
 		if (
-			typeof parsed.nodeId !== 'string' || typeof parsed.leaseId !== 'string' ||
-			typeof parsed.epoch !== 'number' || typeof parsed.assignmentGeneration !== 'number'
-		) return undefined;
+			typeof parsed.nodeId !== 'string' ||
+			typeof parsed.leaseId !== 'string' ||
+			typeof parsed.epoch !== 'number' ||
+			typeof parsed.assignmentGeneration !== 'number'
+		)
+			return undefined;
 		return {
-			shardId, nodeId: parsed.nodeId, leaseId: parsed.leaseId,
-			epoch: parsed.epoch, assignmentGeneration: parsed.assignmentGeneration,
-			expiresAt: Date.now() + Math.max(0, ttl), value
+			shardId,
+			nodeId: parsed.nodeId,
+			leaseId: parsed.leaseId,
+			epoch: parsed.epoch,
+			assignmentGeneration: parsed.assignmentGeneration,
+			expiresAt: Date.now() + Math.max(0, ttl),
+			value
 		};
-	} catch { return undefined; }
+	} catch {
+		return undefined;
+	}
 }
 
 class SingleCoordinator implements GatewayCoordinator {
@@ -56,12 +65,25 @@ class SingleCoordinator implements GatewayCoordinator {
 	async stop(): Promise<void> {}
 	async acquire(shardId: string, assignmentGeneration: number): Promise<ShardLease> {
 		const value = leaseValue(this.config.nodeId, 'single', 0, assignmentGeneration);
-		return { shardId, nodeId: this.config.nodeId, leaseId: 'single', epoch: 0,
-			assignmentGeneration, expiresAt: Number.MAX_SAFE_INTEGER, value };
+		return {
+			shardId,
+			nodeId: this.config.nodeId,
+			leaseId: 'single',
+			epoch: 0,
+			assignmentGeneration,
+			expiresAt: Number.MAX_SAFE_INTEGER,
+			value
+		};
 	}
-	async renew(): Promise<boolean> { return true; }
-	async release(): Promise<boolean> { return true; }
-	async current(): Promise<ShardLease | undefined> { return undefined; }
+	async renew(): Promise<boolean> {
+		return true;
+	}
+	async release(): Promise<boolean> {
+		return true;
+	}
+	async current(): Promise<ShardLease | undefined> {
+		return undefined;
+	}
 	async setDraining(): Promise<void> {}
 	setSnapshotProvider(): void {}
 }
@@ -74,11 +96,16 @@ class RedisCoordinator implements GatewayCoordinator {
 	private lastCpuUsage = process.cpuUsage();
 	private lastHeartbeatAt = Date.now();
 
-	constructor(private readonly config: GatewayConfig, private readonly logger: Logger) {
+	constructor(
+		private readonly config: GatewayConfig,
+		private readonly logger: Logger
+	) {
 		this.client = createClient({ url: config.redisUrl });
-		this.client.on('error', (error) => this.logger.error('Redis coordination error', {
-			error_message: error instanceof Error ? error.message : String(error)
-		}));
+		this.client.on('error', (error) =>
+			this.logger.error('Redis coordination error', {
+				error_message: error instanceof Error ? error.message : String(error)
+			})
+		);
 	}
 
 	async start(): Promise<void> {
@@ -96,7 +123,7 @@ class RedisCoordinator implements GatewayCoordinator {
 
 	async acquire(shardId: string, assignmentGeneration: number): Promise<ShardLease | undefined> {
 		const leaseId = randomUUID();
-		const result = await this.client.eval(
+		const result = (await this.client.eval(
 			`if redis.call('EXISTS', KEYS[3]) == 1 then return nil end
 			 if redis.call('GET', KEYS[4]) ~= ARGV[1] then return nil end
 			 if redis.call('EXISTS', KEYS[1]) == 1 then return nil end
@@ -104,19 +131,33 @@ class RedisCoordinator implements GatewayCoordinator {
 			 local value=cjson.encode({nodeId=ARGV[1],leaseId=ARGV[2],epoch=epoch,assignmentGeneration=tonumber(ARGV[3])})
 			 redis.call('PSETEX', KEYS[1], ARGV[4], value)
 			 return {value,tostring(epoch)}`,
-			{ keys: [this.leaseKey(shardId), `${PREFIX}:shard:${shardId}:epoch`, this.drainKey(), this.targetKey(shardId)],
-				arguments: [this.config.nodeId, leaseId, String(assignmentGeneration), String(this.config.leaseTtlMs)] }
-		) as string[] | null;
+			{
+				keys: [
+					this.leaseKey(shardId),
+					`${PREFIX}:shard:${shardId}:epoch`,
+					this.drainKey(),
+					this.targetKey(shardId)
+				],
+				arguments: [
+					this.config.nodeId,
+					leaseId,
+					String(assignmentGeneration),
+					String(this.config.leaseTtlMs)
+				]
+			}
+		)) as string[] | null;
 		if (!result) return undefined;
 		return parseLease(shardId, result[0]!, this.config.leaseTtlMs);
 	}
 
 	async renew(lease: ShardLease): Promise<boolean> {
 		const result = await this.client.eval(
-				`if redis.call('GET',KEYS[1]) == ARGV[1] and redis.call('GET',KEYS[2]) == ARGV[3]
+			`if redis.call('GET',KEYS[1]) == ARGV[1] and redis.call('GET',KEYS[2]) == ARGV[3]
 				 then return redis.call('PEXPIRE',KEYS[1],ARGV[2]) else return 0 end`,
-				{ keys: [this.leaseKey(lease.shardId), this.targetKey(lease.shardId)],
-					arguments: [lease.value, String(this.config.leaseTtlMs), this.config.nodeId] }
+			{
+				keys: [this.leaseKey(lease.shardId), this.targetKey(lease.shardId)],
+				arguments: [lease.value, String(this.config.leaseTtlMs), this.config.nodeId]
+			}
 		);
 		if (Number(result) === 1) lease.expiresAt = Date.now() + this.config.leaseTtlMs;
 		return Number(result) === 1;
@@ -132,23 +173,31 @@ class RedisCoordinator implements GatewayCoordinator {
 
 	async current(shardId: string): Promise<ShardLease | undefined> {
 		const [value, ttl] = await Promise.all([
-			this.client.get(this.leaseKey(shardId)), this.client.pTTL(this.leaseKey(shardId))
+			this.client.get(this.leaseKey(shardId)),
+			this.client.pTTL(this.leaseKey(shardId))
 		]);
 		return value ? parseLease(shardId, value, ttl) : undefined;
 	}
 
 	async setDraining(draining: boolean): Promise<void> {
 		const key = this.drainKey();
-		if (draining) await this.client.set(key, '1'); else await this.client.del(key);
+		if (draining) await this.client.set(key, '1');
+		else await this.client.del(key);
 	}
 
 	setSnapshotProvider(provider: () => Promise<Record<string, unknown>>): void {
 		this.snapshotProvider = provider;
 	}
 
-	private leaseKey(shardId: string): string { return `${PREFIX}:shard:${shardId}:lease`; }
-	private targetKey(shardId: string): string { return `${PREFIX}:shard:${shardId}:target`; }
-	private drainKey(): string { return `${PREFIX}:node:${this.config.nodeId}:draining`; }
+	private leaseKey(shardId: string): string {
+		return `${PREFIX}:shard:${shardId}:lease`;
+	}
+	private targetKey(shardId: string): string {
+		return `${PREFIX}:shard:${shardId}:target`;
+	}
+	private drainKey(): string {
+		return `${PREFIX}:node:${this.config.nodeId}:draining`;
+	}
 	private async writeHeartbeat(): Promise<void> {
 		const now = Date.now();
 		const usage = process.cpuUsage(this.lastCpuUsage);
@@ -156,12 +205,21 @@ class RedisCoordinator implements GatewayCoordinator {
 		const cpuPercent = ((usage.user + usage.system) / elapsedMicros) * 100;
 		this.lastCpuUsage = process.cpuUsage();
 		this.lastHeartbeatAt = now;
-		const runtime = await this.snapshotProvider?.().catch(() => ({})) ?? {};
-		await this.client.set(`${PREFIX}:node:${this.config.nodeId}:heartbeat`, JSON.stringify({
-			nodeId: this.config.nodeId, advertiseUrl: this.config.advertiseUrl?.toString(),
-			pid: process.pid, version: process.env.npm_package_version || '0.1.0', at: now,
-			cpuPercent, rssBytes: process.memoryUsage().rss, ...runtime
-		}), { PX: 30_000 });
+		const runtime = (await this.snapshotProvider?.().catch(() => ({}))) ?? {};
+		await this.client.set(
+			`${PREFIX}:node:${this.config.nodeId}:heartbeat`,
+			JSON.stringify({
+				nodeId: this.config.nodeId,
+				advertiseUrl: this.config.advertiseUrl?.toString(),
+				pid: process.pid,
+				version: process.env.npm_package_version || '0.1.0',
+				at: now,
+				cpuPercent,
+				rssBytes: process.memoryUsage().rss,
+				...runtime
+			}),
+			{ PX: 30_000 }
+		);
 	}
 }
 
