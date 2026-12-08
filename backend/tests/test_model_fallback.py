@@ -167,6 +167,48 @@ class ModelFallbackExecutionTests(IsolatedAsyncioTestCase):
         self.assertFalse(consumed)
         handler.assert_awaited_once()
 
+    async def test_live_tool_sessions_survive_attempt_copy(self):
+        client = asyncio.get_running_loop().create_future()
+        body = {'metadata': {'mcp_clients': {'s': client}, 'selected_model_id': 'primary'}, 'messages': [{'content': 'hi'}]}
+        attempt = model_fallback._prepare_attempt_form_data(body, 'backup', {}, True)
+        self.assertIs(attempt['metadata']['mcp_clients']['s'], client)
+        attempt['messages'][0]['content'] = 'changed'
+        self.assertEqual(body['messages'][0]['content'], 'hi')
+        self.assertEqual(body['metadata']['selected_model_id'], 'primary')
+
+    def test_coalesced_stream_events_preserve_wire_order(self):
+        content = 'data: {"choices": [{"delta": {"content": "answer"}}]}'
+        error = 'data: {"error": {"message": "stream disconnected"}}'
+        self.assertEqual(model_fallback._classify_sse_chunk(content + chr(10) * 2 + error)[0], 'substantive')
+        self.assertEqual(model_fallback._classify_sse_chunk(error + chr(10) * 2 + content)[0], 'error')
+
+    async def test_nonretryable_backup_stops_chain(self):
+        models = {k: _model_entry(k) for k in ['primary', 'backup-1', 'backup-2']}
+        cfg = dict(enabled=True, models=['backup-1', 'backup-2'], max_attempts=3, cooldown_seconds=60, failure_threshold=3)
+        calls = []
+        emitter = AsyncMock()
+
+        async def handler(_req, form_data, _user, **_kwargs):
+            calls.append(form_data['model'])
+            if form_data['model'] == 'primary':
+                return JSONResponse({'error': {'message': 'Service unavailable'}}, status_code=503)
+            return JSONResponse({'error': {'message': 'Unprocessable entity'}}, status_code=422)
+
+        with (
+            patch.object(model_fallback, 'get_model_fallback_config', AsyncMock(return_value=cfg)),
+            patch.object(model_fallback.Models, 'get_model_by_id', AsyncMock(return_value=None)),
+            patch.object(model_fallback, 'check_model_access', AsyncMock(return_value=None)),
+            patch.object(model_fallback, 'check_credit_by_user_id', return_value=None),
+        ):
+            result = await model_fallback.execute_chat_completion_with_fallback(
+                _make_request(models), {'model': 'primary', 'messages': [{'role': 'user', 'content': 'hi'}]},
+                _make_user(), completion_handler=handler, event_emitter=emitter,
+            )
+        self.assertEqual(calls, ['primary', 'backup-1'])
+        self.assertEqual(result.error_status, 422)
+        self.assertEqual(result.response.status_code, 422)
+        self.assertTrue(emitter.await_args.args[0]['data']['hidden'])
+
     async def test_non_streaming_http_503_falls_back_and_emits_status(self):
         models = {
             'primary': _model_entry('primary', 'Primary Model'),
@@ -626,6 +668,7 @@ class ModelFallbackExecutionTests(IsolatedAsyncioTestCase):
 
         self.assertFalse(result.fallback_used)
         self.assertIsNotNone(result.error_detail)
+        self.assertIsNone(result.response)  # The API must not return the last backup's 503 instead.
         self.assertEqual(result.error_status, 429)
         self.assertIn('Rate limit exceeded', result.error_detail)
         self.assertIn('backup-1: Backup down', result.error_detail)

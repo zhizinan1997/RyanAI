@@ -16,6 +16,7 @@
 		type BotGatewayLoginSession,
 		type BotGatewayUserConnection
 	} from '$lib/apis/bot-gateway';
+	import { isLoginFinished, loginView } from './bot-binding-state';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import QRCode from '$lib/components/common/QRCode.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
@@ -30,6 +31,7 @@
 	let connections: BotGatewayUserConnection[] = [];
 	let settings: any = null;
 	let loading = true;
+	let loadFailed = false;
 	let saving = false;
 	let qqAppId = '';
 	let qqAppSecret = '';
@@ -39,6 +41,7 @@
 	let loginPoll: ReturnType<typeof setInterval> | null = null;
 	let qqStatusPoll: ReturnType<typeof setInterval> | null = null;
 	let loginPollInFlight = false;
+	let loginAttempt = 0;
 	let qqStatusPollInFlight = false;
 	let busyChannel: BotGatewayChannel | null = null;
 
@@ -49,34 +52,25 @@
 	const statusText = (item?: BotGatewayUserConnection) =>
 		item?.status === 'connected'
 			? $i18n.t('Connected')
-			: item?.configured
-				? $i18n.t('Configured')
-				: $i18n.t('Not configured');
-	const loginFinished = (state?: string) =>
-		[
-			'connected',
-			'confirmed',
-			'success',
-			'expired',
-			'error',
-			'failed',
-			'cancelled',
-			'logged_out',
-			'degraded',
-			'unavailable'
-		].includes(state ?? '');
+			: item?.status === 'degraded' || item?.status === 'unavailable'
+				? $i18n.t('Unavailable')
+				: item?.configured
+					? $i18n.t('Configured')
+					: $i18n.t('Not configured');
+	// An in-flight status poll can change the session while the start request is awaiting.
+	const currentSession = (): BotGatewayLoginSession | null => loginSession;
+	$: wechatLoginView = loginView(loginSession);
 
 	const load = async () => {
 		loading = true;
+		loadFailed = false;
 		try {
 			[settings, connections] = await Promise.all([
 				getBotGatewayUserSettings(localStorage.token),
 				getBotGatewayUserConnections(localStorage.token)
 			]);
-		} catch (error) {
-			toast.error(
-				error instanceof Error ? error.message : $i18n.t('Failed to load messaging bot settings.')
-			);
+		} catch {
+			loadFailed = true;
 		} finally {
 			loading = false;
 		}
@@ -97,17 +91,16 @@
 	};
 
 	const saveQQ = async () => {
-		if (!qqAppId.trim() || !qqAppSecret.trim()) return;
+		if (busyChannel || !qqAppId.trim() || !qqAppSecret.trim()) return;
 		busyChannel = 'qq';
 		try {
 			await setBotGatewayUserQQCredentials(localStorage.token, {
 				app_id: qqAppId.trim(),
 				app_secret: qqAppSecret
 			});
-			connections = await getBotGatewayUserConnections(localStorage.token);
-			startQQStatusPolling();
 			qqAppSecret = '';
 			showQQ = false;
+			startQQStatusPolling();
 			toast.success($i18n.t('Your QQ bot credentials were saved.'));
 		} catch (error) {
 			toast.error(
@@ -160,11 +153,13 @@
 	const pollLogin = async () => {
 		if (loginPollInFlight || !showLogin) return;
 		loginPollInFlight = true;
+		const attempt = loginAttempt;
 		try {
 			const session = await getBotGatewayUserLoginState(localStorage.token);
-			if (!showLogin) return;
+			if (!showLogin || attempt !== loginAttempt || isLoginFinished(currentSession()?.state))
+				return;
 			loginSession = session;
-			if (loginFinished(loginSession.state)) {
+			if (isLoginFinished(loginSession.state)) {
 				stopPolling();
 				connections = await getBotGatewayUserConnections(localStorage.token);
 			}
@@ -175,6 +170,7 @@
 		}
 	};
 	const loginWeChat = async () => {
+		const attempt = ++loginAttempt;
 		stopPolling();
 		loginSession = null;
 		busyChannel = 'wechat';
@@ -183,13 +179,30 @@
 		// before the initial login request finishes.
 		loginPoll = setInterval(pollLogin, 1000);
 		try {
-			loginSession = await beginBotGatewayUserLogin(localStorage.token);
-			connections = await getBotGatewayUserConnections(localStorage.token);
-			if (loginFinished(loginSession.state)) stopPolling();
+			const initial = await beginBotGatewayUserLogin(localStorage.token);
+			if (!showLogin || attempt !== loginAttempt) return;
+			// A faster poll may already have supplied a QR code or terminal result.
+			if (
+				!isLoginFinished(currentSession()?.state) &&
+				(isLoginFinished(initial.state) || !currentSession()?.qr_code)
+			) {
+				loginSession = initial;
+			}
+			if (isLoginFinished(currentSession()?.state)) stopPolling();
+			try {
+				connections = await getBotGatewayUserConnections(localStorage.token);
+			} catch {
+				// A failed list refresh must not hide a successful login or usable QR code.
+			}
 		} catch (error) {
 			// A slow initial response must not hide a QR code obtained by polling.
-			if (!loginSession?.qr_code) {
-				showLogin = false;
+			if (
+				attempt === loginAttempt &&
+				showLogin &&
+				!currentSession()?.qr_code &&
+				!isLoginFinished(currentSession()?.state)
+			) {
+				loginSession = { state: 'error', qr_code: null, message: null, expires_at: null };
 				stopPolling();
 				toast.error(
 					error instanceof Error ? error.message : $i18n.t('Failed to request WeChat QR code.')
@@ -234,13 +247,16 @@
 
 	onMount(load);
 	$: if (!showLogin) stopPolling();
+	$: if (!showQQ) qqAppSecret = '';
 	onDestroy(() => {
+		loginAttempt++;
+		showLogin = false;
 		stopPolling();
 		stopQQStatusPolling();
 	});
 </script>
 
-<Modal bind:show={showQQ} size="sm">
+<Modal bind:show={showQQ} size="sm" ariaLabel={$i18n.t('Bind your QQ bot')}>
 	<form class="flex flex-col gap-4 p-5" on:submit|preventDefault={saveQQ}>
 		<div>
 			<h3 class="text-base font-medium text-gray-900 dark:text-white">
@@ -276,7 +292,7 @@
 			><button
 				type="submit"
 				class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs text-white dark:bg-white dark:text-black"
-				disabled={busyChannel === 'qq'}
+				disabled={!!busyChannel || !qqAppId.trim() || !qqAppSecret.trim()}
 				aria-busy={busyChannel === 'qq'}
 				>{busyChannel === 'qq' ? $i18n.t('Saving…') : $i18n.t('Save')}</button
 			>
@@ -284,7 +300,7 @@
 	</form>
 </Modal>
 
-<Modal bind:show={showLogin} size="sm">
+<Modal bind:show={showLogin} size="sm" ariaLabel={$i18n.t('Bind your WeChat bot')}>
 	<div class="flex flex-col items-center gap-3 p-5 text-center">
 		<h3 class="text-base font-medium text-gray-900 dark:text-white">
 			{$i18n.t('Bind your WeChat bot')}
@@ -294,28 +310,42 @@
 				'In WeChat, open Settings → Plugins, enable WeChat ClawBot, then scan the QR code below.'
 			)}
 		</p>
-		{#if loginSession?.qr_code}<div
-				class="size-56 rounded-lg border border-gray-100 bg-white p-2 dark:border-white/10"
-			>
+		{#if wechatLoginView === 'success' || wechatLoginView === 'failure'}
+			{#if wechatLoginView === 'success'}
+				<p role="status" class="text-xs text-emerald-600">{$i18n.t('Connected successfully.')}</p>
+			{:else}
+				<p role="status" class="text-xs text-gray-600 dark:text-gray-300">
+					{loginSession?.state === 'expired'
+						? $i18n.t('This QR code has expired. Request a new one to continue.')
+						: $i18n.t('WeChat login did not complete.')}
+				</p>
+				<button type="button" class={buttonClass} disabled={!!busyChannel} on:click={loginWeChat}
+					>{$i18n.t('Request a new QR code')}</button
+				>
+			{/if}
+		{:else if loginSession?.qr_code}
+			<div class="size-56 rounded-lg border border-gray-100 bg-white p-2 dark:border-white/10">
 				<QRCode value={loginSession.qr_code} alt={$i18n.t('WeChat login QR code')} size={208} />
-			</div>{:else if loginSession && loginFinished(loginSession.state)}<div
-				class="flex size-56 items-center justify-center rounded-lg border border-gray-100 bg-gray-50 px-5 text-xs text-gray-500 dark:border-white/10 dark:bg-white/[0.03] dark:text-gray-400"
-			>
-				{loginSession.message || $i18n.t('WeChat login did not complete.')}
-			</div>{:else}<Spinner className="my-20 size-6" />{/if}
-		<p class="text-xs text-gray-500 dark:text-gray-400">
-			{loginSession?.message ||
-				$i18n.t('Scan this QR code with the WeChat account that owns your bot.')}
-		</p>
-		{#if loginSession?.state === 'connected'}<p class="text-xs text-emerald-600">
-				{$i18n.t('Connected successfully.')}
-			</p>{/if}
+			</div>
+			<p role="status" class="text-xs text-gray-500 dark:text-gray-400">
+				{$i18n.t('Scan this QR code with the WeChat account that owns your bot.')}
+			</p>
+		{:else}
+			<div role="status" class="my-12 flex flex-col items-center gap-2 text-xs text-gray-500">
+				<Spinner className="size-6" />{$i18n.t('Preparing your WeChat QR code…')}
+			</div>
+		{/if}
 	</div>
 </Modal>
 
-{#if loading}<div class="flex h-full items-center justify-center">
-		<Spinner className="size-5" />
-	</div>{:else}
+{#if loading}<div role="status" class="flex h-full items-center justify-center gap-2">
+		<Spinner className="size-5" /><span class="sr-only">{$i18n.t('Loading...')}</span>
+	</div>{:else if loadFailed || !settings}
+	<div class="flex flex-col items-start gap-3 p-3">
+		<p role="alert">{$i18n.t('Failed to load messaging bot settings.')}</p>
+		<button type="button" class={buttonClass} on:click={load}>{$i18n.t('Retry')}</button>
+	</div>
+{:else}
 	<form
 		id="tab-bot-bindings"
 		class="flex h-full flex-col text-sm"
@@ -333,6 +363,7 @@
 				</p>
 				<select
 					class={inputClass}
+					aria-label={$i18n.t('Bot default model')}
 					bind:value={settings.default_model_id}
 					disabled={!settings.available}
 				>
@@ -400,7 +431,7 @@
 							type="button"
 							class={buttonClass}
 							on:click={() => (showQQ = true)}
-							disabled={!settings.qq_enabled}
+							disabled={!settings.qq_enabled || !!busyChannel}
 							>{qqConnection?.configured
 								? $i18n.t('Replace credentials')
 								: $i18n.t('Bind QQ bot')}</button
@@ -408,7 +439,7 @@
 								type="button"
 								class={buttonClass}
 								on:click={() => unbind('qq')}
-								disabled={busyChannel === 'qq'}>{$i18n.t('Unbind and disconnect QQ bot')}</button
+								disabled={!!busyChannel}>{$i18n.t('Unbind and disconnect QQ bot')}</button
 							>{/if}
 					</div>
 				</div>
@@ -437,14 +468,13 @@
 							type="button"
 							class={buttonClass}
 							on:click={loginWeChat}
-							disabled={!settings.wechat_enabled || busyChannel === 'wechat'}
+							disabled={!settings.wechat_enabled || !!busyChannel}
 							>{$i18n.t('Scan QR to bind')}</button
 						>{#if wechatConnection}<button
 								type="button"
 								class={buttonClass}
 								on:click={() => unbind('wechat')}
-								disabled={busyChannel === 'wechat'}
-								>{$i18n.t('Unbind and disconnect WeChat bot')}</button
+								disabled={!!busyChannel}>{$i18n.t('Unbind and disconnect WeChat bot')}</button
 							>{/if}
 					</div>
 				</div>

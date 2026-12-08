@@ -4234,6 +4234,8 @@
 	"settings.admin.models.fallback.failureThreshold.description": "Consecutive retryable failures before temporarily cooling down a model.",
 	"settings.admin.models.fallback.failureThreshold.label": "Failure Threshold",
 	"settings.admin.models.fallback.label": "Model Fallback",
+	"settings.admin.models.fallback.loadError": "Could not load fallback settings. Your saved configuration has not been changed.",
+	"settings.admin.models.fallback.retry": "Try again",
 	"settings.admin.models.fallback.maxAttempts.description": "Maximum number of fallback models tried after the primary model fails.",
 	"settings.admin.models.fallback.maxAttempts.label": "Max Fallback Attempts",
 	"settings.admin.models.fallback.models.add": "Add",

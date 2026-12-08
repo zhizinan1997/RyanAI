@@ -30,6 +30,7 @@
 
 <Modal
 	size="xl"
+	ariaLabel={sanitizedTitle || $i18n.t('Splash Notice')}
 	bind:show
 	backdropToneClassName="bg-white/8 dark:bg-slate-950/14"
 	backdropClassName="backdrop-blur-[16px] saturate-[1.04]"
@@ -57,9 +58,11 @@
 			</svg>
 		</button>
 
-		<div class="grid lg:grid-cols-10">
+		<div class={sanitizedMediaUrl ? 'grid lg:grid-cols-10' : 'grid'}>
 			<div
-				class="splash-pane splash-copy lg:col-span-4 flex min-h-[28rem] flex-col bg-white/92 p-6 sm:p-8 dark:bg-slate-950/38"
+				class="splash-pane splash-copy {sanitizedMediaUrl
+					? 'lg:col-span-4'
+					: ''} flex min-h-[28rem] flex-col bg-white/92 p-6 sm:p-8 dark:bg-slate-950/38"
 			>
 				<div class="mt-3">
 					<div
@@ -86,17 +89,17 @@
 				</button>
 			</div>
 
-			<div
-				class="splash-pane splash-visual lg:col-span-6 relative min-h-[18rem] overflow-hidden bg-linear-to-br from-[#edf4ff] via-[#f6f8ff] to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-950"
-			>
+			{#if sanitizedMediaUrl}
 				<div
-					class="absolute inset-0 bg-[radial-gradient(circle_at_24%_22%,rgba(59,130,246,0.16),transparent_26%),radial-gradient(circle_at_76%_22%,rgba(125,211,252,0.14),transparent_22%),linear-gradient(180deg,rgba(255,255,255,0.52),rgba(255,255,255,0.08))] dark:bg-[radial-gradient(circle_at_24%_22%,rgba(59,130,246,0.12),transparent_26%),radial-gradient(circle_at_76%_22%,rgba(96,165,250,0.1),transparent_22%),linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.01))]"
-				></div>
-				<div
-					class="absolute inset-y-0 left-0 hidden w-px bg-white/70 lg:block dark:bg-white/8"
-				></div>
+					class="splash-pane splash-visual lg:col-span-6 relative min-h-[18rem] overflow-hidden bg-linear-to-br from-[#edf4ff] via-[#f6f8ff] to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-950"
+				>
+					<div
+						class="absolute inset-0 bg-[radial-gradient(circle_at_24%_22%,rgba(59,130,246,0.16),transparent_26%),radial-gradient(circle_at_76%_22%,rgba(125,211,252,0.14),transparent_22%),linear-gradient(180deg,rgba(255,255,255,0.52),rgba(255,255,255,0.08))] dark:bg-[radial-gradient(circle_at_24%_22%,rgba(59,130,246,0.12),transparent_26%),radial-gradient(circle_at_76%_22%,rgba(96,165,250,0.1),transparent_22%),linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.01))]"
+					></div>
+					<div
+						class="absolute inset-y-0 left-0 hidden w-px bg-white/70 lg:block dark:bg-white/8"
+					></div>
 
-				{#if sanitizedMediaUrl !== ''}
 					<div class="absolute inset-0">
 						<img
 							src={sanitizedMediaUrl}
@@ -104,16 +107,8 @@
 							class="h-full w-full object-cover"
 						/>
 					</div>
-				{:else}
-					<div class="absolute inset-0 flex items-center justify-center p-6">
-						<div
-							class="flex h-full w-full items-center justify-center rounded-[1.45rem] border border-white/70 bg-white/50 text-sm text-slate-400 backdrop-blur-xl dark:border-white/10 dark:bg-white/5 dark:text-slate-500"
-						>
-							{$i18n.t('Upload image or GIF')}
-						</div>
-					</div>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</div>
 	</div>
 </Modal>

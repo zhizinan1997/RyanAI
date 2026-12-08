@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import { createEventDispatcher } from 'svelte';
-	import { getContext } from 'svelte';
+	import { createEventDispatcher, getContext } from 'svelte';
 
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
+	import { defaultCreditLogCutoff, parseCreditLogCutoff } from './credit-log-cutoff.js';
 	import { deleteCreditLogs } from '$lib/apis/credit/index.js';
 
 	const i18n = getContext('i18n');
@@ -15,57 +15,42 @@
 
 	let loading = false;
 
-	const formatDatetimeLocal = (timestamp?: number): string => {
-		if (!timestamp) return '';
-		const date = new Date(timestamp * 1000);
-		return date.toISOString().slice(0, 16);
-	};
-
 	let input = '';
-	let _input = new Date();
-	_input.setMonth(_input.getMonth() - 1);
-	input = formatDatetimeLocal(Math.floor(_input.getTime() / 1000));
-
-	$: if (show) {
-		let _input = new Date();
-		_input.setMonth(_input.getMonth() - 1);
-		input = formatDatetimeLocal(Math.floor(_input.getTime() / 1000));
-	}
+	$: if (show) input = defaultCreditLogCutoff();
 
 	const submitHandler = async () => {
-		const stopLoading = () => {
-			dispatch('save');
-			loading = false;
-		};
-
-		loading = true;
-
-		const inputTimestamp = input ? Math.floor(new Date(input).getTime() / 1000) : undefined;
-
-		if (!inputTimestamp) {
-			toast.error($i18n.t('Timestamp cannot be empty'));
-			loading = false;
+		if (loading) return;
+		const timestamp = parseCreditLogCutoff(input);
+		if (timestamp === null) {
+			toast.error(input ? $i18n.t('Invalid format.') : $i18n.t('Timestamp cannot be empty'));
 			return;
 		}
 
-		const res = await deleteCreditLogs(localStorage.token, inputTimestamp).catch((error) => {
-			toast.error(`${error}`);
-		});
-		if (res) {
+		loading = true;
+		try {
+			const res = await deleteCreditLogs(localStorage.token, timestamp);
+			if (!res) {
+				toast.error($i18n.t('Error'));
+				return;
+			}
 			toast.success($i18n.t('Delete {{count}} Logs Successfully', { count: res.affect_rows }));
-			stopLoading();
+			dispatch('save');
 			show = false;
+		} catch (error) {
+			toast.error(`${error}`);
+		} finally {
+			loading = false;
 		}
-		loading = false;
 	};
 </script>
 
-<Modal size="sm" bind:show>
+<Modal size="sm" bind:show ariaLabel={$i18n.t('Delete Logs')}>
 	<div>
 		<div class=" flex justify-between dark:text-gray-300 px-5 pt-4">
 			<div class=" text-lg font-medium self-center">{$i18n.t('Delete Logs')}</div>
 			<button
 				class="self-center"
+				aria-label={$i18n.t('Close modal')}
 				on:click={() => {
 					show = false;
 				}}
@@ -79,13 +64,14 @@
 				<form class="flex flex-col w-full" on:submit|preventDefault={() => submitHandler()}>
 					<div class="px-1">
 						<div class="flex flex-col w-full mb-3">
-							<div class=" mb-2 text-xs text-gray-500">
+							<label for="credit-log-cutoff" class="mb-2 text-xs text-gray-500">
 								{$i18n.t('Delete Credit Logs Before This Time')}
-							</div>
+							</label>
 
 							<div class="flex-1">
 								<input
 									class="w-full rounded-lg py-2 px-4 text-sm dark:text-gray-300 dark:bg-gray-850 outline-none border border-gray-200 dark:border-gray-600 disabled:opacity-50 disabled:cursor-not-allowed"
+									id="credit-log-cutoff"
 									bind:value={input}
 									type="datetime-local"
 									required

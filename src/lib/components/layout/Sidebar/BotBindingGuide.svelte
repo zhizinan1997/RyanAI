@@ -54,7 +54,7 @@
 	<div
 		use:portal
 		class="fixed bottom-16 left-3 z-[9999] mb-2 w-[min(20rem,calc(100vw-1.5rem))] rounded-xl border border-blue-100 bg-white p-4 text-left shadow-2xl dark:border-blue-900/50 dark:bg-gray-900 sm:left-4"
-		role="dialog"
+		role="region"
 		aria-label={$i18n.t('Connect Ryan AI to WeChat and QQ')}
 	>
 		<button
@@ -65,8 +65,14 @@
 		>
 			<XMarkIcon className="size-3.5" />
 		</button>
-		<div class="pr-5 text-sm font-medium text-gray-900 dark:text-white">{$i18n.t('Chat with Ryan AI on WeChat and QQ')}</div>
-		<p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{$i18n.t('Bind a WeChat or QQ bot in Settings to chat with Ryan AI from your messaging apps.')}</p>
+		<div class="pr-5 text-sm font-medium text-gray-900 dark:text-white">
+			{$i18n.t('Chat with Ryan AI on WeChat and QQ')}
+		</div>
+		<p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+			{$i18n.t(
+				'Bind a WeChat or QQ bot in Settings to chat with Ryan AI from your messaging apps.'
+			)}
+		</p>
 		<button
 			type="button"
 			class="mt-3 w-full rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-black dark:bg-white dark:text-black dark:hover:bg-gray-100"

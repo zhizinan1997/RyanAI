@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { isLoginFinished, loginView } from './chat/Settings/bot-binding-state';
+
 const componentSource = (relativePath: string) =>
 	readFileSync(new URL(relativePath, import.meta.url), 'utf8');
 
@@ -39,5 +41,24 @@ describe('bot gateway UI refresh behavior', () => {
 		expect(polling).toContain('void loadOperations()');
 		expect(polling).toContain('void loadBotConnections()');
 		expect(source).toContain('if (botConnectionsLoading) return;');
+	});
+});
+
+describe('WeChat binding states', () => {
+	it.each(['connected', 'confirmed', 'success'])('hides obsolete QR codes after %s', (state) => {
+		expect(isLoginFinished(state)).toBe(true);
+		expect(loginView({ state, qr_code: 'old' })).toBe('success');
+	});
+	it.each(['expired', 'failed', 'logged_out', 'degraded', 'unavailable', 'disabled'])(
+		'offers recovery after %s',
+		(state) => {
+			expect(isLoginFinished(state)).toBe(true);
+			expect(loginView({ state, qr_code: 'old' })).toBe('failure');
+		}
+	);
+	it('shows a spinner before a code arrives and a scan prompt afterwards', () => {
+		expect(loginView(null)).toBe('loading');
+		expect(isLoginFinished('awaiting_scan')).toBe(false);
+		expect(loginView({ state: 'awaiting_scan', qr_code: 'current' })).toBe('scan');
 	});
 });

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.5.3] - 2026-12-08
+
+### Changed
+
+- 补全模型路由、自动回退、积分、签到及机器人绑定页面的简体中文，改进配置失败重试、优先级提示与微信绑定状态。
+
+### Fixed
+
+- 修复模型回退中活动工具连接的复制问题，使备用模型正确处理不可重试错误，并按顺序识别流式输出事件。
+- 修复管理员清理积分日志时的本地时区和月末日期偏移，避免误选清理范围。
+- 修复绑定页加载失败与过期二维码显示问题，并去掉普通用户欢迎公告中的管理员上传提示。
+
 ## [0.13.5.2] - 2026-12-06
 
 ### Added

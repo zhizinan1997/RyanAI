@@ -20,9 +20,10 @@
 		owned_by?: string;
 		is_active?: boolean;
 	}> = [];
-	export let initHandler: () => void | Promise<void> = () => {};
 
-	let loading = false;
+	let loading = true;
+	let loadFailed = false;
+	let saving = false;
 	let expanded = false;
 	let savedSnapshot = '';
 
@@ -37,6 +38,7 @@
 	$: selectableModels = (models ?? []).filter(
 		(model) =>
 			Boolean(model?.id) &&
+			model.is_active !== false &&
 			model?.owned_by !== 'router' &&
 			!model.id.startsWith('agent:') &&
 			!fallbackModels.includes(model.id)
@@ -86,7 +88,7 @@
 	};
 
 	const addModel = () => {
-		if (!selectedAddModelId || fallbackModels.includes(selectedAddModelId)) return;
+		if (!selectableModels.some((model) => model.id === selectedAddModelId)) return;
 		fallbackModels = [...fallbackModels, selectedAddModelId];
 		selectedAddModelId = '';
 		void updateDirty();
@@ -94,23 +96,28 @@
 
 	const init = async () => {
 		loading = true;
+		loadFailed = false;
 		try {
 			const res = await getModelFallbackConfig(localStorage.token);
+			if (!res || !Array.isArray(res.MODEL_FALLBACK_LIST)) throw new Error();
 			applyConfig(res);
-		} catch (error: any) {
-			toast.error(`${error?.detail ?? error}`);
-		} finally {
 			savedSnapshot = getSnapshot();
 			dirty = false;
+		} catch {
+			savedSnapshot = '';
+			loadFailed = true;
+		} finally {
 			loading = false;
 		}
 	};
 
 	export const save = async () => {
-		if (loading || !dirty) {
+		if (loading || loadFailed || saving || !savedSnapshot) return false;
+		if (!dirty) {
 			return true;
 		}
 
+		saving = true;
 		const payload = {
 			ENABLE_MODEL_FALLBACK: Boolean(enabled),
 			MODEL_FALLBACK_LIST: fallbackModels,
@@ -125,13 +132,14 @@
 			savedSnapshot = getSnapshot();
 			dirty = false;
 			toast.success($i18n.t('Model fallback configuration saved successfully'));
-			await initHandler();
 			return true;
 		} catch (error: any) {
 			toast.error(
 				`${error?.detail ?? error ?? $i18n.t('Failed to save model fallback configuration')}`
 			);
 			return false;
+		} finally {
+			saving = false;
 		}
 	};
 
@@ -159,8 +167,15 @@
 	{#if expanded}
 		{#if loading}
 			<div class="py-1 pl-3 text-xs text-base-400 dark:text-base-600">{$i18n.t('Loading...')}</div>
+		{:else if loadFailed}
+			<div class="my-2 rounded-lg border border-amber-500/30 p-3 text-xs">
+				<p role="status">{$i18n.t('settings.admin.models.fallback.loadError')}</p>
+				<button type="button" class="mt-2 rounded px-2 py-1 font-medium underline" on:click={init}>
+					{$i18n.t('settings.admin.models.fallback.retry')}
+				</button>
+			</div>
 		{:else}
-			<div class="space-y-3 pb-2 pl-3 pr-1 pt-1">
+			<fieldset disabled={saving} aria-busy={saving} class="min-w-0 space-y-3 pb-2 pl-3 pr-1 pt-1">
 				<div class="flex items-center justify-between gap-3">
 					<div class="text-xs text-base-600 dark:text-base-400">
 						<ModelSettingsLabel
@@ -197,8 +212,8 @@
 									class="flex items-center justify-between gap-2 rounded-xl border border-base-100 px-2.5 py-1.5 text-xs dark:border-base-850"
 								>
 									<div class="flex min-w-0 flex-1 items-center gap-2">
-										<span class="w-4 shrink-0 font-mono text-[0.6875rem] text-base-400">
-											{idx + 1}.
+										<span class="grid size-5 shrink-0 place-items-center rounded-full bg-base-100 font-mono text-[0.6875rem] text-base-600 dark:bg-base-850 dark:text-base-300">
+											{idx + 1}
 										</span>
 										<div class="min-w-0 flex-1">
 											<div class="flex items-center gap-1.5">
@@ -273,7 +288,7 @@
 							</option>
 							{#each selectableModels as candidate (candidate.id)}
 								<option value={candidate.id} class="bg-base-50 dark:bg-base-850">
-									{candidate.name ? `${candidate.name} (${candidate.id})` : candidate.id}
+									{candidate.name && candidate.name !== candidate.id ? `${candidate.name} (${candidate.id})` : candidate.id}
 								</option>
 							{/each}
 						</select>
@@ -359,7 +374,7 @@
 						/>
 					</div>
 				</div>
-			</div>
+			</fieldset>
 		{/if}
 	{/if}
 </div>

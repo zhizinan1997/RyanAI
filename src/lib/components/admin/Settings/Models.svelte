@@ -1326,7 +1326,6 @@
 						bind:this={modelFallbackPanel}
 						bind:dirty={modelFallbackDirty}
 						models={models ?? []}
-						initHandler={init}
 					/>
 
 					<ModelDefaultsPanel

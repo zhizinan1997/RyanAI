@@ -488,22 +488,11 @@ def _classify_sse_line(line: str) -> tuple[str, str | None, int | None]:
 
 def _classify_sse_chunk(raw_chunk: Any) -> tuple[str, str | None, int | None]:
     text = raw_chunk.decode('utf-8', 'replace') if isinstance(raw_chunk, (bytes, bytearray)) else str(raw_chunk)
-    saw_substantive = False
-    saw_done = False
-
     for line in text.splitlines():
-        kind, detail, status_code = _classify_sse_line(line)
-        if kind == 'error':
-            return 'error', detail, status_code
-        if kind == 'substantive':
-            saw_substantive = True
-        elif kind == 'done':
-            saw_done = True
-
-    if saw_substantive:
-        return 'substantive', None, None
-    if saw_done:
-        return 'done', None, None
+        result = _classify_sse_line(line)
+        if result[0] != 'neutral':
+            # The first meaningful event wins, independent of transport chunking.
+            return result
     return 'neutral', None, None
 
 
@@ -648,7 +637,11 @@ def _prepare_attempt_form_data(
     candidate_model: dict | None,
     is_fallback: bool,
 ) -> dict:
-    attempt = copy.deepcopy(base_form_data)
+    # Middleware puts live async MCP sessions and tool handles in metadata.
+    # Preserve these request-scoped resources; isolate ordinary mutable payloads.
+    metadata = base_form_data.get('metadata')
+    memo = {id(metadata[k]): metadata[k] for k in ('mcp_clients', 'tools') if k in metadata} if isinstance(metadata, dict) else {}
+    attempt = copy.deepcopy(base_form_data, memo)
     attempt['model'] = candidate_model_id
 
     if is_fallback:
@@ -717,7 +710,7 @@ async def execute_chat_completion_with_fallback(
         )
         return FallbackResult(response=response, model_id=primary_model_id, model=primary_model)
 
-    base_form_data = copy.deepcopy(form_data)
+    base_form_data = form_data
     healthy_candidates, cooling_candidates = await select_fallback_candidates(
         request,
         user,
@@ -764,13 +757,13 @@ async def execute_chat_completion_with_fallback(
     emitted_switching_status = False
     primary_error_detail: str | None = None
     primary_error_status: int | None = None
-    last_error_response: Any = None
     last_error_status: int | None = None
 
     primary_label = _model_display_name(primary_model, primary_model_id)
 
     try:
         for candidate_id, candidate_model, is_fallback in attempt_plan:
+            last_error_response = None
             candidate_label = _model_display_name(candidate_model, candidate_id)
             if is_fallback:
                 await _emit_status(
@@ -888,7 +881,11 @@ async def execute_chat_completion_with_fallback(
                     fallback_config['failure_threshold'],
                 )
 
-            if not is_fallback and not eligible:
+            if not eligible:
+                if emitted_switching_status:
+                    await _emit_status(
+                        event_emitter, {'action': 'model_fallback', 'description': '', 'done': True, 'hidden': True}
+                    )
                 if isinstance(state_metadata, dict):
                     if has_orig_selected:
                         state_metadata['selected_model_id'] = orig_state_selected
@@ -948,7 +945,7 @@ async def execute_chat_completion_with_fallback(
             combined_detail = primary_error_detail
 
         return FallbackResult(
-            response=last_error_response,
+            response=None,
             model_id=primary_model_id,
             model=primary_model,
             attempts=attempts,
