@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.5.5] - 2026-12-12
+
+### Changed
+
+- 优化开屏公告弹窗的自适应排版与阅读质感：取消桌面端固定高度限制，改为弹性区间高度并支持短/中案整体垂直居中，彻底消除短公告正文与底部按钮之间的大片空白；长文案自动切换为顶部锚定 + 内部渐隐滚动。
+- 按文案长度与结构自动分档调整字号并统一正文对比度，新增标题下方细微装饰分隔线、通栏圆角主按钮以及微底色外链胶囊样式（支持新标签页安全打开与优雅换行），兼容随手短通知与结构化长公告。
+
 ## [0.13.5.4] - 2026-12-12
 
 ### Changed

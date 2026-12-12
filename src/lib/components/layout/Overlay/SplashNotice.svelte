@@ -44,13 +44,34 @@
 
 	$: hasVisual = sanitizedMediaUrl !== '' && !mediaFailed;
 
-	$: parsedContent = DOMPurify.sanitize(
-		marked.parse(content ?? '', {
+	$: rawContent = (content ?? '').trim();
+	$: plainTextLength = rawContent
+		.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+		.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+		.replace(/https?:\/\/\S+/g, 'link')
+		.replace(/[`*_~>#-]/g, '')
+		.replace(/\s+/g, ' ')
+		.trim().length;
+	$: hasStructuredMarkdown = /^#{1,3}\s|^[-*+]\s|^\d+\.\s|^>\s|^```/m.test(rawContent);
+	$: isShortCopy = plainTextLength > 0 && plainTextLength <= 150 && !hasStructuredMarkdown;
+
+	const renderNoticeMarkdown = (source: string) => {
+		if (!source) return '';
+		const rendered = marked.parse(source, {
 			async: false,
 			breaks: true,
 			gfm: true
-		}) as string
-	);
+		}) as string;
+		const clean = DOMPurify.sanitize(rendered, {
+			ADD_ATTR: ['target', 'rel']
+		});
+		return clean.replace(/<a\s+([^>]*href="https?:\/\/[^"]*"[^>]*)>/gi, (match, attrs) => {
+			if (/target=/i.test(attrs)) return match;
+			return `<a ${attrs} target="_blank" rel="noopener noreferrer">`;
+		});
+	};
+
+	$: parsedContent = renderNoticeMarkdown(rawContent);
 
 	const prefersReducedMotion = () =>
 		typeof window !== 'undefined' &&
@@ -213,9 +234,9 @@
 			style="--spot-x: {spotX}%; --spot-y: {spotY}%; --px: {parallaxX.toFixed(
 				2
 			)}px; --py: {parallaxY.toFixed(2)}px;"
-			class="splash-card relative my-auto w-full overflow-hidden rounded-[1.75rem] border border-black/[0.08] bg-white/[0.92] text-base-900 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_32px_90px_-24px_rgba(15,23,42,0.24),0_8px_24px_-12px_rgba(15,23,42,0.1)] dark:border-white/[0.11] dark:bg-[#111214]/[0.92] dark:text-base-50 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_40px_110px_-22px_rgba(0,0,0,0.78),0_12px_32px_-12px_rgba(0,0,0,0.5)] {hasVisual
-				? 'max-w-[58rem]'
-				: 'max-w-[33rem]'}"
+			class="splash-card relative my-auto w-full overflow-hidden rounded-[1.75rem] border border-black/[0.08] bg-white/[0.94] text-base-900 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_32px_90px_-24px_rgba(15,23,42,0.24),0_8px_24px_-12px_rgba(15,23,42,0.1)] dark:border-white/[0.11] dark:bg-[#111214]/[0.94] dark:text-base-50 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_40px_110px_-22px_rgba(0,0,0,0.78),0_12px_32px_-12px_rgba(0,0,0,0.5)] {hasVisual
+				? 'max-w-[54rem]'
+				: 'max-w-[31rem]'}"
 			on:mousedown|stopPropagation
 			on:pointermove={handlePointerMove}
 			on:pointerleave={handlePointerLeave}
@@ -245,7 +266,7 @@
 				aria-label={$i18n.t('Close')}
 				on:click={close}
 				class="group/close absolute right-3.5 top-3.5 z-30 inline-flex size-8 items-center justify-center rounded-full border transition-all duration-200 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-900 dark:focus-visible:outline-white {hasVisual
-					? 'border-white/20 bg-black/38 text-white/90 backdrop-blur-xl shadow-[0_4px_16px_rgba(0,0,0,0.22)] hover:bg-black/58 hover:text-white'
+					? 'border-white/20 bg-black/42 text-white/90 backdrop-blur-xl shadow-[0_4px_16px_rgba(0,0,0,0.26)] hover:bg-black/62 hover:text-white'
 					: 'border-black/[0.06] bg-black/[0.03] text-base-500 backdrop-blur-md hover:bg-black/[0.07] hover:text-base-900 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-base-400 dark:hover:bg-white/[0.11] dark:hover:text-white'}"
 			>
 				<svg
@@ -262,47 +283,54 @@
 
 			<div
 				class={hasVisual
-					? 'flex max-h-[86dvh] flex-col lg:grid lg:h-[min(82dvh,36rem)] lg:grid-cols-12'
+					? 'flex max-h-[86dvh] flex-col lg:grid lg:min-h-[25rem] lg:max-h-[min(80dvh,33rem)] lg:grid-cols-12'
 					: 'flex max-h-[82dvh] flex-col'}
 			>
-				<!-- Copy pane -->
+				<!-- Copy pane: flex-col justify-center + flex-initial scroll area eliminates dead whitespace for short notices while keeping smooth scrolling for long notices -->
 				<div
-					class="relative z-10 flex min-h-0 flex-1 flex-col {hasVisual
-						? 'order-2 px-6 pb-6 pt-5 sm:px-8 sm:pb-7 sm:pt-7 lg:order-1 lg:col-span-5 lg:px-8 lg:py-8'
-						: 'px-6 pb-6 pt-7 sm:px-8 sm:pb-8 sm:pt-8'}"
+					class="relative z-10 flex min-h-0 flex-col justify-center bg-linear-to-b from-white/95 via-white/90 to-base-50/85 dark:from-[#151619]/96 dark:via-[#121316]/94 dark:to-[#0f1013]/96 {hasVisual
+						? 'order-2 px-6 py-6 sm:px-8 sm:py-7 lg:order-1 lg:col-span-5 lg:max-h-[min(80dvh,33rem)] lg:px-8 lg:py-8'
+						: 'max-h-[82dvh] px-6 py-7 sm:px-8 sm:py-8'}"
 				>
 					<!-- Main Title -->
 					<h2
 						id="splash-notice-title"
-						class="splash-stagger splash-stagger-1 pr-8 text-[1.55rem] font-semibold leading-[1.18] tracking-[-0.03em] text-base-950 sm:text-[1.8rem] dark:text-white {hasVisual
+						class="splash-stagger splash-stagger-1 shrink-0 pr-8 text-[1.5rem] font-semibold leading-[1.2] tracking-[-0.03em] text-base-950 sm:text-[1.72rem] dark:text-white {hasVisual
 							? 'lg:pr-0'
 							: ''}"
 					>
 						{sanitizedTitle !== '' ? sanitizedTitle : $i18n.t('Splash Notice')}
 					</h2>
 
-					<!-- Scrollable Markdown Content -->
-					<div
-						use:observeScroll
-						on:scroll={updateScrollMask}
-						class="splash-stagger splash-stagger-2 splash-scroll mt-3.5 flex-1 min-h-0 overflow-y-auto pr-1 text-[0.875rem] leading-[1.72] tracking-[-0.005em] text-base-500 dark:text-base-400"
-						class:mask-top={canScrollUp && !canScrollDown}
-						class:mask-bottom={!canScrollUp && canScrollDown}
-						class:mask-both={canScrollUp && canScrollDown}
-					>
-						{#if parsedContent}
-							<div class="splash-markdown pb-2">
+					{#if parsedContent}
+						<!-- Subtle editorial anchor rule -->
+						<div
+							class="splash-stagger splash-stagger-1 mt-3.5 h-[2px] w-8 shrink-0 rounded-full bg-base-950/15 dark:bg-white/20"
+						></div>
+
+						<!-- Adaptive Scrollable Markdown Content -->
+						<div
+							use:observeScroll
+							on:scroll={updateScrollMask}
+							class="splash-stagger splash-stagger-2 splash-scroll mt-4 flex-initial min-h-0 overflow-y-auto pr-1 tracking-[-0.005em] text-base-700 dark:text-base-200 {isShortCopy
+								? 'text-[0.95rem] leading-[1.78]'
+								: 'text-[0.875rem] leading-[1.72]'}"
+							class:mask-top={canScrollUp && !canScrollDown}
+							class:mask-bottom={!canScrollUp && canScrollDown}
+							class:mask-both={canScrollUp && canScrollDown}
+						>
+							<div class="splash-markdown pb-1">
 								{@html parsedContent}
 							</div>
-						{/if}
-					</div>
+						</div>
+					{/if}
 
 					<!-- Footer CTA -->
-					<div class="splash-stagger splash-stagger-3 mt-6 flex shrink-0 items-center pt-1">
+					<div class="splash-stagger splash-stagger-3 mt-6 shrink-0 pt-1">
 						<button
 							type="button"
 							on:click={close}
-							class="splash-cta group/cta relative inline-flex w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-base-950 px-5 py-2.5 text-[0.8125rem] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.12),0_12px_28px_-10px_rgba(0,0,0,0.4)] transition-all duration-200 hover:-translate-y-px hover:bg-base-800 active:translate-y-0 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-900 sm:w-auto sm:min-w-[9.5rem] dark:bg-white dark:text-base-950 dark:shadow-[0_1px_2px_rgba(255,255,255,0.2),0_12px_28px_-10px_rgba(255,255,255,0.28)] dark:hover:bg-base-100 dark:focus-visible:outline-white"
+							class="splash-cta group/cta relative inline-flex w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-base-950 px-5 py-2.5 text-[0.84rem] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_10px_26px_-10px_rgba(0,0,0,0.45)] transition-all duration-200 hover:-translate-y-px hover:bg-base-800 active:translate-y-0 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-900 dark:bg-white dark:text-base-950 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_10px_26px_-10px_rgba(255,255,255,0.28)] dark:hover:bg-base-100 dark:focus-visible:outline-white"
 						>
 							<span class="splash-cta-sheen pointer-events-none absolute inset-0"></span>
 							<span class="relative">{$i18n.t('Experience Now')}</span>
@@ -325,7 +353,7 @@
 				<!-- Visual Media Stage (shown only when mediaUrl is valid) -->
 				{#if hasVisual}
 					<div
-						class="splash-visual relative order-1 aspect-[16/9] max-h-[36dvh] w-full shrink-0 overflow-hidden bg-base-100 lg:order-2 lg:col-span-7 lg:aspect-auto lg:h-full lg:max-h-none dark:bg-base-900"
+						class="splash-visual relative order-1 aspect-[16/10] max-h-[38dvh] w-full shrink-0 overflow-hidden bg-base-100 lg:order-2 lg:col-span-7 lg:aspect-auto lg:h-full lg:min-h-[25rem] lg:max-h-none dark:bg-base-900"
 					>
 						<!-- Loading shimmer skeleton -->
 						{#if !mediaLoaded}
@@ -361,7 +389,7 @@
 						></div>
 						<!-- Subtle corner vignette to guarantee close button legibility -->
 						<div
-							class="pointer-events-none absolute right-0 top-0 h-20 w-24 bg-[radial-gradient(circle_at_top_right,rgba(0,0,0,0.22),transparent_72%)]"
+							class="pointer-events-none absolute right-0 top-0 h-20 w-24 bg-[radial-gradient(circle_at_top_right,rgba(0,0,0,0.28),transparent_72%)]"
 						></div>
 					</div>
 				{/if}
@@ -510,7 +538,7 @@
 		font-weight: 600;
 		letter-spacing: -0.02em;
 		line-height: 1.32;
-		margin: 1.15rem 0 0.5rem 0;
+		margin: 1.1rem 0 0.45rem 0;
 	}
 
 	.splash-markdown :global(h1:first-child),
@@ -532,12 +560,12 @@
 	}
 
 	.splash-markdown :global(p) {
-		margin: 0.6rem 0;
+		margin: 0.65rem 0;
+		color: inherit;
 	}
 
 	.splash-markdown :global(p:first-child) {
 		margin-top: 0;
-		color: rgba(15, 23, 42, 0.72);
 	}
 
 	.splash-markdown :global(p:last-child) {
@@ -546,7 +574,7 @@
 
 	.splash-markdown :global(ul),
 	.splash-markdown :global(ol) {
-		margin: 0.95rem 0;
+		margin: 0.85rem 0;
 		padding-left: 0;
 		list-style: none;
 	}
@@ -554,18 +582,18 @@
 	.splash-markdown :global(ul > li) {
 		position: relative;
 		padding-left: 1.15rem;
-		margin: 0.6rem 0;
+		margin: 0.55rem 0;
 	}
 
 	.splash-markdown :global(ul > li::before) {
 		content: '';
 		position: absolute;
 		left: 0.1rem;
-		top: 0.62em;
+		top: 0.65em;
 		width: 0.3125rem;
 		height: 0.3125rem;
 		border-radius: 999px;
-		background: rgba(15, 23, 42, 0.32);
+		background: rgba(15, 23, 42, 0.36);
 		box-shadow: 0 0 0 2.5px rgba(15, 23, 42, 0.06);
 	}
 
@@ -577,22 +605,22 @@
 		position: relative;
 		counter-increment: splash-ol;
 		padding-left: 1.45rem;
-		margin: 0.6rem 0;
+		margin: 0.55rem 0;
 	}
 
 	.splash-markdown :global(ol > li::before) {
 		content: counter(splash-ol);
 		position: absolute;
 		left: 0;
-		top: 0.22em;
+		top: 0.24em;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		width: 1.1rem;
 		height: 1.1rem;
 		border-radius: 999px;
-		background: rgba(15, 23, 42, 0.06);
-		color: rgba(15, 23, 42, 0.72);
+		background: rgba(15, 23, 42, 0.07);
+		color: rgba(15, 23, 42, 0.78);
 		font-size: 0.6875rem;
 		font-weight: 600;
 		line-height: 1;
@@ -603,38 +631,55 @@
 		margin: 0.4rem 0 0.2rem;
 	}
 
+	/* Refined inline pill links that handle bare URLs cleanly */
 	.splash-markdown :global(a) {
-		color: rgba(10, 10, 12, 0.95);
+		display: inline;
+		padding: 0.08rem 0.42rem;
+		border-radius: 0.42rem;
+		border: 1px solid rgba(15, 23, 42, 0.08);
+		background: rgba(15, 23, 42, 0.04);
+		color: rgba(10, 10, 12, 0.92);
 		font-weight: 500;
-		text-decoration: underline;
-		text-decoration-color: rgba(15, 23, 42, 0.25);
-		text-underline-offset: 3px;
-		transition: text-decoration-color 150ms ease;
+		font-size: 0.9em;
+		text-decoration: none;
+		overflow-wrap: anywhere;
+		box-decoration-break: clone;
+		-webkit-box-decoration-break: clone;
+		transition:
+			background-color 150ms ease,
+			border-color 150ms ease;
+	}
+
+	.splash-markdown :global(a::after) {
+		content: ' ↗';
+		font-size: 0.8em;
+		opacity: 0.48;
 	}
 
 	.splash-markdown :global(a:hover) {
-		text-decoration-color: rgba(15, 23, 42, 0.85);
+		background: rgba(15, 23, 42, 0.08);
+		border-color: rgba(15, 23, 42, 0.16);
 	}
 
 	.splash-markdown :global(blockquote) {
 		position: relative;
-		margin: 1rem 0 0.25rem;
-		padding: 0.75rem 0.95rem 0.75rem 1.05rem;
+		margin: 0.9rem 0 0.2rem;
+		padding: 0.7rem 0.95rem 0.7rem 1.05rem;
 		border: 1px solid rgba(15, 23, 42, 0.07);
 		border-radius: 0.875rem;
 		background: linear-gradient(180deg, rgba(15, 23, 42, 0.025), rgba(15, 23, 42, 0.04));
 		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
 		font-size: 0.8125rem;
 		line-height: 1.65;
-		color: rgba(51, 65, 85, 0.86);
+		color: rgba(51, 65, 85, 0.88);
 	}
 
 	.splash-markdown :global(blockquote::before) {
 		content: '';
 		position: absolute;
 		left: 0.4rem;
-		top: 0.65rem;
-		bottom: 0.65rem;
+		top: 0.6rem;
+		bottom: 0.6rem;
 		width: 2.5px;
 		border-radius: 999px;
 		background: rgba(15, 23, 42, 0.22);
@@ -684,7 +729,7 @@
 	}
 
 	.splash-markdown :global(hr) {
-		margin: 1rem 0;
+		margin: 0.95rem 0;
 		border: 0;
 		height: 1px;
 		background: linear-gradient(90deg, transparent, rgba(15, 23, 42, 0.12), transparent);
@@ -692,7 +737,7 @@
 
 	.splash-markdown :global(strong) {
 		font-weight: 600;
-		color: rgba(10, 10, 12, 0.94);
+		color: rgba(10, 10, 12, 0.96);
 	}
 
 	.splash-markdown :global(table) {
@@ -730,37 +775,35 @@
 	:global(.dark) .splash-markdown :global(h2),
 	:global(.dark) .splash-markdown :global(h3),
 	:global(.dark) .splash-markdown :global(strong) {
-		color: rgba(255, 255, 255, 0.95);
-	}
-
-	:global(.dark) .splash-markdown :global(p:first-child) {
-		color: rgba(226, 232, 240, 0.78);
+		color: rgba(255, 255, 255, 0.96);
 	}
 
 	:global(.dark) .splash-markdown :global(ul > li::before) {
-		background: rgba(255, 255, 255, 0.42);
+		background: rgba(255, 255, 255, 0.45);
 		box-shadow: 0 0 0 2.5px rgba(255, 255, 255, 0.08);
 	}
 
 	:global(.dark) .splash-markdown :global(ol > li::before) {
 		background: rgba(255, 255, 255, 0.09);
-		color: rgba(255, 255, 255, 0.82);
+		color: rgba(255, 255, 255, 0.85);
 	}
 
 	:global(.dark) .splash-markdown :global(a) {
-		color: rgba(255, 255, 255, 0.95);
-		text-decoration-color: rgba(255, 255, 255, 0.3);
+		border-color: rgba(255, 255, 255, 0.11);
+		background: rgba(255, 255, 255, 0.07);
+		color: rgba(255, 255, 255, 0.94);
 	}
 
 	:global(.dark) .splash-markdown :global(a:hover) {
-		text-decoration-color: rgba(255, 255, 255, 0.85);
+		background: rgba(255, 255, 255, 0.12);
+		border-color: rgba(255, 255, 255, 0.2);
 	}
 
 	:global(.dark) .splash-markdown :global(blockquote) {
 		border-color: rgba(255, 255, 255, 0.08);
 		background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.025));
 		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-		color: rgba(203, 213, 225, 0.88);
+		color: rgba(203, 213, 225, 0.9);
 	}
 
 	:global(.dark) .splash-markdown :global(blockquote::before) {
