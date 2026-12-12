@@ -225,7 +225,7 @@
 		{
 			id: 'bot_bindings',
 			titleKey: 'WeChat / QQ',
-			title: 'WeChat / QQ',
+			title: $i18n.t('WeChat / QQ'),
 			searchPrefixes: [],
 			keywords: ['bot', 'bind', 'binding', 'gateway', 'wechat', 'qq', '微信', '机器人', '绑定']
 		},
@@ -256,9 +256,9 @@
 		{
 			id: 'credit',
 			titleKey: 'Credit',
-			title: 'Credit',
+			title: $i18n.t('Credit'),
 			searchPrefixes: [],
-			keywords: ['credit', 'balance', 'billing', 'recharge', 'payment']
+			keywords: ['credit', 'balance', 'billing', 'recharge', 'payment', '积分', '余额', '充值']
 		},
 		{
 			id: 'archived_chats',
@@ -374,16 +374,16 @@
 		{
 			id: 'admin:credit',
 			titleKey: 'Credit',
-			title: 'Credit',
+			title: $i18n.t('Credit'),
 			searchPrefixes: [],
-			keywords: ['credit', 'billing', 'payment', 'pricing', 'cost']
+			keywords: ['credit', 'billing', 'payment', 'pricing', 'cost', '积分', '计费', '定价']
 		},
 		{
 			id: 'admin:splash-notice',
 			titleKey: 'Splash Notice',
-			title: 'Splash Notice',
+			title: $i18n.t('Splash Notice'),
 			searchPrefixes: [],
-			keywords: ['splash', 'notice', 'announcement', 'welcome']
+			keywords: ['splash', 'notice', 'announcement', 'welcome', '开屏', '通知', '公告']
 		}
 	];
 	let availableSettings: SettingsTab[] = [];

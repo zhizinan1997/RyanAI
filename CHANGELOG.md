@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.5.4] - 2026-12-12
+
+### Changed
+
+- 全面补全简体中文（`zh-CN`）本地化翻译：补齐剩余 1,500+ 项管理员设置、个人设置与全局界面留空词条，并修复设置侧边栏与 Ollama 模型管理提示等硬编码英文文案。
+- 重构开屏公告弹窗与后台「开屏通知」配置页：采用极简磨砂玻璃视觉与独立弹层进出场编排动效，支持有图双栏与无图单栏自适应排版、移动端封面展示、长文案滚动渐隐遮罩及精修 Markdown 排版；管理员配置页统一接入 `AdminSettingSection` 体系并支持图片拖拽上传与变更确认保存。
+- 优化主界面右上角「额度 / 用量」与「通知」悬浮小窗及通知详情弹窗：统一磨砂玻璃质感，突出积分余额与每日签到入口，重构 Bento 用量指标（含输入/输出 Token 比例条）与标签页化排行榜，优化通知卡片摘要、一键全部已读及详情 Markdown 展示。
+
 ## [0.13.5.3] - 2026-12-08
 
 ### Changed
