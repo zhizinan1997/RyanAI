@@ -83,7 +83,6 @@ class ERROR_MESSAGES(str, Enum):
 
     MALICIOUS = 'Unusual activities detected, please try again in a few minutes.'
 
-    PANDOC_NOT_INSTALLED = 'Pandoc is not installed on the server. Please contact your administrator for assistance.'
     INCORRECT_FORMAT = lambda err='': f'Invalid format. Please use the correct format{err}'
     RATE_LIMIT_EXCEEDED = 'API rate limit exceeded'
 
@@ -127,6 +126,7 @@ class ERROR_MESSAGES(str, Enum):
 
     FEATURE_DISABLED = lambda name='': f'{name} is disabled'
     INPUT_TOO_LONG = lambda size='': f'Input prompt exceeds maximum length of {size}'
+    MODEL_CONNECTION_CLOSED = 'The connection to the model closed before the reply finished.'
     SERVER_CONNECTION_ERROR = 'RyanAI: Server Connection Error'
     REQUIRED_FIELD_EMPTY = lambda name='': f'Required field {name} is empty'
     OAUTH_NOT_CONFIGURED = lambda name='': f"Provider '{name}' is not configured"

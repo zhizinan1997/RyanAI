@@ -2,6 +2,9 @@
 # Runs on PRs to main/dev, skipping backend-only changes
 name: Frontend Build
 
+permissions:
+  contents: read
+
 on:
   pull_request:
     branches: [main, dev]
