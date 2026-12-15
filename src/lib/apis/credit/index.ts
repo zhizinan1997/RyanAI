@@ -53,6 +53,35 @@ export const listCreditLog = async (token: string, page: number) => {
 	return res;
 };
 
+export const getMessageCreditLogs = async (token: string, messageId: string) => {
+	let error = null;
+
+	const res = await fetch(
+		`${WEBUI_API_BASE_URL}/credit/logs/message/${encodeURIComponent(messageId)}`,
+		{
+			method: 'GET',
+			headers: {
+				Authorization: `Bearer ${token}`
+			}
+		}
+	)
+		.then(async (res) => {
+			if (!res.ok) throw await res.json();
+			return res.json();
+		})
+		.catch((err) => {
+			error = err?.detail ?? err;
+			console.error(err);
+			return null;
+		});
+
+	if (error) {
+		throw error;
+	}
+
+	return res;
+};
+
 export const listAllCreditLog = async (
 	token: string,
 	page: number,

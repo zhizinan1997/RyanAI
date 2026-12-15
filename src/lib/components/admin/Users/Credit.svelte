@@ -355,7 +355,7 @@
 		<div class="text-green-600 font-medium">{statsData.total_credit ?? 0}</div>
 	</div>
 	<div class="flex flex-col items-center w-full">
-		<span class="text-gray-500 text-xs mb-1">{$i18n.t('Total Token Cost')}</span>
+		<span class="text-gray-500 text-xs mb-1">{$i18n.t('Total Tokens')}</span>
 		<div class="text-purple-600 font-medium">{statsData.total_tokens ?? 0}</div>
 	</div>
 </div>

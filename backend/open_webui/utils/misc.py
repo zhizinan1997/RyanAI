@@ -1405,19 +1405,23 @@ async def stream_wrapper(*args, content_handler=None):
     try:
         stream = content_handler(response.content) if content_handler else response.content
         if user is not None and model_id is not None and form_data is not None:
-            from open_webui.utils.credit.usage import CreditDeduct
+            from open_webui.utils.credit.usage import CreditDeduct, InsufficientCreditError, credit_stream_error
 
-            with CreditDeduct(
-                user=user,
-                model_id=model_id,
-                body=form_data,
-                is_stream=True,
-            ) as credit_deduct:
-                async for chunk in stream:
-                    credit_deduct.run(response=chunk)
-                    yield chunk
+            try:
+                with CreditDeduct(
+                    user=user,
+                    model_id=model_id,
+                    body=form_data,
+                    is_stream=True,
+                ) as credit_deduct:
+                    async for chunk in stream:
+                        credit_deduct.run(response=chunk)
+                        yield chunk
 
-                yield credit_deduct.usage_message
+                    yield credit_deduct.usage_message
+            except InsufficientCreditError as e:
+                # Raised on entry, before any output was passed on.
+                yield credit_stream_error(e.detail)
         else:
             async for chunk in stream:
                 yield chunk

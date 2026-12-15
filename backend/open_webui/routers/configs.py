@@ -664,7 +664,7 @@ async def set_code_execution_config(
 
 class UsageConfigForm(BaseModel):
     CREDIT_NO_CHARGE_EMPTY_RESPONSE: bool = False
-    CREDIT_NO_CREDIT_MSG: str = '???????? ??-?? ??'
+    CREDIT_NO_CREDIT_MSG: str = '余额不足，请联系管理员充值'
     CREDIT_DEFAULT_CREDIT: float = 0
     USAGE_CALCULATE_MODEL_PREFIX_TO_REMOVE: str = ''
     USAGE_DEFAULT_ENCODING_MODEL: str = 'gpt-4o'

@@ -35,7 +35,8 @@
 		ENABLE_DAILY_CHECKIN: false,
 		CHECKIN_TIMEZONE: 'Asia/Shanghai',
 		ENABLE_DAILY_CREDIT_RESET: false,
-		DAILY_RESET_CREDIT: '3'
+		DAILY_RESET_CREDIT: '3',
+		DAILY_RESET_MODE: 'topup'
 	};
 	let tiers: RewardTier[] = [{ amount: 3, weight: 45 }];
 	let records: CheckinRecord[] = [];
@@ -56,7 +57,8 @@
 			ENABLE_DAILY_CHECKIN: !!result.ENABLE_DAILY_CHECKIN,
 			CHECKIN_TIMEZONE: result.CHECKIN_TIMEZONE || 'Asia/Shanghai',
 			ENABLE_DAILY_CREDIT_RESET: !!result.ENABLE_DAILY_CREDIT_RESET,
-			DAILY_RESET_CREDIT: `${result.DAILY_RESET_CREDIT ?? '3'}`
+			DAILY_RESET_CREDIT: `${result.DAILY_RESET_CREDIT ?? '3'}`,
+			DAILY_RESET_MODE: result.DAILY_RESET_MODE === 'set' ? 'set' : 'topup'
 		};
 		try {
 			const parsed = JSON.parse(result.DAILY_CHECKIN_REWARD_CONFIG || '[]');
@@ -102,7 +104,8 @@
 			DAILY_CHECKIN_REWARD_CONFIG: JSON.stringify(clean),
 			CHECKIN_TIMEZONE: config.CHECKIN_TIMEZONE,
 			ENABLE_DAILY_CREDIT_RESET: config.ENABLE_DAILY_CREDIT_RESET,
-			DAILY_RESET_CREDIT: `${config.DAILY_RESET_CREDIT}`
+			DAILY_RESET_CREDIT: `${config.DAILY_RESET_CREDIT}`,
+			DAILY_RESET_MODE: config.DAILY_RESET_MODE
 		}).catch((error) => {
 			toast.error(`${error}`);
 			return null;
@@ -194,9 +197,24 @@
 				<Switch bind:state={config.ENABLE_DAILY_CREDIT_RESET} />
 			</div>
 			<div class="mb-2 text-xs text-gray-400">
-				{$i18n.t(
-					'At 00:00 of the configured timezone, every user credit is reset to the value below.'
-				)}
+				{config.DAILY_RESET_MODE === 'set'
+					? $i18n.t(
+							'At 00:00 of the configured timezone, every user credit is reset to the value below.'
+						)
+					: $i18n.t(
+							'At 00:00 of the configured timezone, balances below the value below are topped up to it. Higher balances, top-ups and check-in rewards are kept.'
+						)}
+				{$i18n.t('Turning this on takes effect from the next midnight.')}
+			</div>
+			<div class="mb-3">
+				<div class="mb-1 text-xs font-medium">{$i18n.t('Reset Mode')}</div>
+				<select
+					class="w-full rounded-lg bg-gray-50 px-3 py-2 text-sm outline-hidden dark:bg-gray-850"
+					bind:value={config.DAILY_RESET_MODE}
+				>
+					<option value="topup">{$i18n.t('Top up to the value (keep higher balances)')}</option>
+					<option value="set">{$i18n.t('Set every balance to the value')}</option>
+				</select>
 			</div>
 			<div class="flex gap-3">
 				<div class="w-1/2">

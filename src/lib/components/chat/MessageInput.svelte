@@ -70,8 +70,7 @@
 		getUserPosition,
 		getUserTimezone,
 		getWeekday,
-		isRasterImageContentType,
-		removeAllDetails
+		isRasterImageContentType
 	} from '$lib/utils';
 	import { uploadFile } from '$lib/apis/files';
 	import { filesystemFile, getCwd, templatesApi, uploadNewFileToMachine } from '$lib/apis/machines';
@@ -131,7 +130,6 @@
 	import { goto } from '$app/navigation';
 	import InputModal from '../common/InputModal.svelte';
 	import Skeleton from './Messages/Skeleton.svelte';
-	import { hasOutputText, type OutputItem } from './Messages/structuredOutput';
 	import Expand from '../icons/Expand.svelte';
 	import QueuedMessageItem from './MessageInput/QueuedMessageItem.svelte';
 	import TaskList from './Messages/ResponseMessage/TaskList.svelte';
@@ -180,8 +178,6 @@
 	export let contextUsage = null;
 	export let contextCompactionEnabled = false;
 	export let embedded = false;
-	export let homeMode = false;
-	export let sendPulseId: string | null = null;
 	export let autofocus = true;
 	// Recorded audio goes to the host when given (note chats), otherwise it is attached to the message.
 	export let onRecordedAudio: ((file: File) => unknown) | null = null;
@@ -223,39 +219,6 @@
 		((taskIds && taskIds.length > 0) ||
 			(history.currentId && history.messages[history.currentId]?.done != true) ||
 			generating);
-
-	type ComposerReply = {
-		role?: string;
-		done?: boolean;
-		error?: unknown;
-		content?: unknown;
-		output?: OutputItem[];
-	};
-
-	const getReplyPhase = (currentHistory: typeof history, merging: boolean) => {
-		const currentReply = currentHistory.messages[currentHistory.currentId];
-		if (currentReply?.role !== 'assistant') return 'thinking';
-		if (merging) return currentReply.merged?.content?.trim() ? 'streaming' : 'thinking';
-
-		const replyIds = currentHistory.messages[currentReply.parentId]?.childrenIds ?? [
-			currentHistory.currentId
-		];
-		// Task IDs can outlive the reply while the server finishes its cleanup.
-		let phase: 'idle' | 'thinking' = 'idle';
-		for (const id of replyIds) {
-			const reply: ComposerReply | undefined = currentHistory.messages[id];
-			if (reply?.role !== 'assistant' || reply.done !== false || reply.error) continue;
-			const hasText =
-				Array.isArray(reply.output) && reply.output.length > 0
-					? hasOutputText(reply.output)
-					: typeof reply.content === 'string' && Boolean(removeAllDetails(reply.content));
-			if (hasText) return 'streaming';
-			phase = 'thinking';
-		}
-		return phase;
-	};
-	$: geminiState = isActive ? getReplyPhase(history, generating) : 'idle';
-
 	const isActiveStore = writable(false);
 	$: isActiveStore.set(isActive);
 	$: canCompact = !!history?.currentId;
@@ -2183,7 +2146,9 @@
 					</div>
 					<form
 						class="w-full flex flex-col gap-1.5 {recording || audioRecording ? 'hidden' : ''}"
-						on:submit|preventDefault={() => dispatch('submit', prompt)}
+						on:submit|preventDefault={() => {
+							dispatch('submit', prompt);
+						}}
 					>
 						<button
 							id={inputId === 'chat-input'
@@ -2271,1004 +2236,981 @@
 						{/if}
 
 						<div
-							class="gemini-composer-wrap relative w-full"
-							data-gemini-mode={homeMode ? 'home' : 'chat'}
-							data-gemini-state={geminiState}
-							data-temporary={$temporary ? 'true' : 'false'}
-							data-high-contrast={($settings?.highContrastMode ?? false) ? 'true' : 'false'}
+							id={inputId === 'chat-input' ? 'message-input-container' : `${inputId}-wrapper`}
+							data-composer-id={inputId}
+							inert={disabled && !isActive}
+							class="flex-1 flex flex-col relative w-full shadow-[0_6px_24px_-4px_rgba(0,0,0,0.1)] rounded-3xl border {$temporary
+								? 'border-dashed border-base-300/70 dark:border-base-700/70'
+								: ' border-base-200/60 dark:border-base-800/40'} {($settings?.highContrastMode ??
+							false)
+								? 'focus-within:outline focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-blue-500 [&_.ProseMirror:focus-visible]:outline-none!'
+								: ''} {disabled && !isActive
+								? 'opacity-60'
+								: ''} transition px-0.5 bg-base-0/80 dark:bg-[color-mix(in_oklab,var(--color-base-850)_55%,var(--color-base-900))]/90 backdrop-blur-md dark:text-base-100"
+							dir={$settings?.chatDirection ?? 'auto'}
 						>
-							<div class="gemini-aura" aria-hidden="true"></div>
-							<div class="gemini-ring" aria-hidden="true"></div>
-							{#if sendPulseId}
-								{#key sendPulseId}
-									<div class="gemini-send-pulse" aria-hidden="true"></div>
-								{/key}
-							{/if}
-							<div
-								id={inputId === 'chat-input' ? 'message-input-container' : `${inputId}-wrapper`}
-								data-composer-id={inputId}
-								inert={disabled && !isActive}
-								class="gemini-card flex-1 flex flex-col relative w-full shadow-[0_6px_24px_-4px_rgba(0,0,0,0.1)] rounded-3xl border {$temporary
-									? 'border-dashed border-base-300/70 dark:border-base-700/70'
-									: 'border-base-200/60 dark:border-base-800/40'} {($settings?.highContrastMode ??
-								false)
-									? 'focus-within:outline focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-blue-500 [&_.ProseMirror:focus-visible]:outline-none!'
-									: ''} {disabled && !isActive
-									? 'opacity-60'
-									: ''} transition px-0.5 bg-base-0/90 dark:bg-[color-mix(in_oklab,var(--color-base-850)_55%,var(--color-base-900))]/92 backdrop-blur-md text-base-900 dark:text-base-100"
-								dir={$settings?.chatDirection ?? 'auto'}
-							>
-								{#if atSelectedModel !== undefined}
-									<div class="px-2.5 pt-2.5 text-left w-full flex flex-col z-10">
-										<div class="flex items-center justify-between w-full">
-											<div
-												class="pl-[0.0625rem] flex items-center gap-2 text-sm dark:text-base-500"
-											>
-												<img
-													alt={$i18n.t('model profile')}
-													class="size-3.5 max-w-[1.75rem] object-cover rounded-full"
-													src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${($models ?? []).find((model) => model.id === atSelectedModel.id).id}&lang=${$i18n.language}&v=${($models ?? []).find((model) => model.id === atSelectedModel.id)?.info?.updated_at}`}
-												/>
-												<div class="translate-y-[0.5px]">
-													<span class="">{atSelectedModelName}</span>
-												</div>
-											</div>
-											<div>
-												<button
-													class="flex items-center dark:text-base-500"
-													aria-label={$i18n.t('Remove Selected Model')}
-													on:click={() => {
-														atSelectedModel = undefined;
-													}}
-												>
-													<XMark />
-												</button>
+							{#if atSelectedModel !== undefined}
+								<div class="px-2.5 pt-2.5 text-left w-full flex flex-col z-10">
+									<div class="flex items-center justify-between w-full">
+										<div class="pl-[0.0625rem] flex items-center gap-2 text-sm dark:text-base-500">
+											<img
+												alt={$i18n.t('model profile')}
+												class="size-3.5 max-w-[1.75rem] object-cover rounded-full"
+												src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${($models ?? []).find((model) => model.id === atSelectedModel.id).id}&lang=${$i18n.language}&v=${($models ?? []).find((model) => model.id === atSelectedModel.id)?.info?.updated_at}`}
+											/>
+											<div class="translate-y-[0.5px]">
+												<span class="">{atSelectedModelName}</span>
 											</div>
 										</div>
+										<div>
+											<button
+												class="flex items-center dark:text-base-500"
+												aria-label={$i18n.t('Remove Selected Model')}
+												on:click={() => {
+													atSelectedModel = undefined;
+												}}
+											>
+												<XMark />
+											</button>
+										</div>
 									</div>
-								{/if}
+								</div>
+							{/if}
 
-								{#if files.length > 0}
-									<div
-										class="mx-2 mt-2 pb-1 flex items-center flex-wrap gap-1.5"
-										dir={$settings?.chatDirection ?? 'auto'}
-									>
-										{#each files as file, fileIdx}
-											{#if file.type === 'image' || isRasterImageContentType(file?.content_type)}
-												{@const fileUrl =
-													file.url.startsWith('data') || file.url.startsWith('http')
-														? file.url
-														: `${WEBUI_API_BASE_URL}/files/${file.url}${file?.content_type ? '/content' : ''}`}
-												<div class=" relative group">
-													<div class="relative flex items-center">
-														<Image
-															src={fileUrl}
-															alt=""
-															imageClassName=" size-10 rounded-xl object-cover"
-														/>
-														{#if selectedModelIds.length !== visionCapableModels.length}
-															<Tooltip
-																className=" absolute top-1 left-1"
-																content={$i18n.t('{{ models }}', {
-																	models: selectedModelIds
-																		.filter((id) => !visionCapableModels.includes(id))
-																		.join(', ')
-																})}
-															>
-																<svg
-																	xmlns="http://www.w3.org/2000/svg"
-																	viewBox="0 0 24 24"
-																	fill="currentColor"
-																	aria-hidden="true"
-																	class="size-4 fill-yellow-300"
-																>
-																	<path
-																		fill-rule="evenodd"
-																		d="M9.401 3.003c1.155-2 4.043-2 5.197 0l7.355 12.748c1.154 2-.29 4.5-2.599 4.5H4.645c-2.309 0-3.752-2.5-2.598-4.5L9.4 3.003ZM12 8.25a.75.75 0 0 1 .75.75v3.75a.75.75 0 0 1-1.5 0V9a.75.75 0 0 1 .75-.75Zm0 8.25a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Z"
-																		clip-rule="evenodd"
-																	/>
-																</svg>
-															</Tooltip>
-														{/if}
-													</div>
-													<div class=" absolute -top-1 -right-1">
-														<button
-															class=" bg-base-0 text-base-1000 border border-base-0 rounded-full {($settings?.highContrastMode ??
-															false)
-																? ''
-																: 'hover-reveal transition'}"
-															type="button"
-															aria-label={$i18n.t('Remove file')}
-															on:click={() => {
-																files.splice(fileIdx, 1);
-																files = files;
-															}}
+							{#if files.length > 0}
+								<div
+									class="mx-2 mt-2 pb-1 flex items-center flex-wrap gap-1.5"
+									dir={$settings?.chatDirection ?? 'auto'}
+								>
+									{#each files as file, fileIdx}
+										{#if file.type === 'image' || isRasterImageContentType(file?.content_type)}
+											{@const fileUrl =
+												file.url.startsWith('data') || file.url.startsWith('http')
+													? file.url
+													: `${WEBUI_API_BASE_URL}/files/${file.url}${file?.content_type ? '/content' : ''}`}
+											<div class=" relative group">
+												<div class="relative flex items-center">
+													<Image
+														src={fileUrl}
+														alt=""
+														imageClassName=" size-10 rounded-xl object-cover"
+													/>
+													{#if selectedModelIds.length !== visionCapableModels.length}
+														<Tooltip
+															className=" absolute top-1 left-1"
+															content={$i18n.t('{{ models }}', {
+																models: selectedModelIds
+																	.filter((id) => !visionCapableModels.includes(id))
+																	.join(', ')
+															})}
 														>
 															<svg
 																xmlns="http://www.w3.org/2000/svg"
-																viewBox="0 0 20 20"
+																viewBox="0 0 24 24"
 																fill="currentColor"
 																aria-hidden="true"
-																class="size-4"
+																class="size-4 fill-yellow-300"
 															>
 																<path
-																	d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"
+																	fill-rule="evenodd"
+																	d="M9.401 3.003c1.155-2 4.043-2 5.197 0l7.355 12.748c1.154 2-.29 4.5-2.599 4.5H4.645c-2.309 0-3.752-2.5-2.598-4.5L9.4 3.003ZM12 8.25a.75.75 0 0 1 .75.75v3.75a.75.75 0 0 1-1.5 0V9a.75.75 0 0 1 .75-.75Zm0 8.25a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Z"
+																	clip-rule="evenodd"
 																/>
 															</svg>
-														</button>
-													</div>
-												</div>
-											{:else}
-												<!-- A chat tab that has not started has no tab of its own to open beside -->
-												<FileItem
-													item={file}
-													name={file.name}
-													type={file.type}
-													size={file?.size}
-													loading={file.status === 'uploading'}
-													dismissible={true}
-													edit={true}
-													small={true}
-													modal={['file', 'collection'].includes(file?.type)}
-													chatId={embedded && !chatId ? null : chatId}
-													tabOptions={{
-														attachedFiles,
-														onAttachmentChange: () => (files = files)
-													}}
-													on:dismiss={async () => {
-														// Remove from UI state
-														files.splice(fileIdx, 1);
-														files = files;
-													}}
-													on:click={() => {
-														console.log(file);
-													}}
-												/>
-											{/if}
-										{/each}
-									</div>
-								{/if}
-
-								<div class="px-2 relative">
-									{#if prompt.split('\n').length > 2}
-										<button
-											type="button"
-											class="absolute top-2.5 right-3 z-20 p-1 rounded-lg hover:bg-base-100/50 dark:hover:bg-base-800/50"
-											aria-label={$i18n.t('Expand input')}
-											on:click={() => {
-												showInputModal = true;
-											}}
-										>
-											<Expand />
-										</button>
-									{/if}
-
-									<div
-										class="scrollbar-hidden rtl:text-right ltr:text-left bg-transparent outline-hidden w-full pb-0.5 px-1 resize-none h-fit max-h-96 overflow-auto {files.length ===
-										0
-											? atSelectedModel !== undefined
-												? 'pt-1'
-												: 'pt-2'
-											: ''}"
-										id={`${inputId}-container`}
-										on:input={handleTypingInput}
-									>
-										{#if suggestions}
-											{#key $settings?.richTextInput ?? true}
-												{#key $settings?.showFormattingToolbar ?? false}
-													<RichTextInput
-														bind:this={chatInputElement}
-														id={inputId}
-														editable={!showInputModal}
-														onChange={(content) => {
-															prompt = content.md;
-															inputContent = content;
-															command = getCommand();
-														}}
-														json={true}
-														richText={$settings?.richTextInput ?? true}
-														messageInput={true}
-														{autofocus}
-														followUpSuggestion={!generating &&
-														history?.messages?.[history?.currentId]?.role === 'assistant' &&
-														history?.messages?.[history?.currentId]?.done
-															? (history.messages[history.currentId].followUps?.[0] ?? '')
-															: ''}
-														showFormattingToolbar={$settings?.showFormattingToolbar ?? false}
-														floatingMenuPlacement={'top-start'}
-														insertPromptAsRichText={$settings?.insertPromptAsRichText ?? false}
-														shiftEnter={!($settings?.ctrlEnterToSend ?? false) &&
-															!$mobile &&
-															!(
-																'ontouchstart' in window ||
-																navigator.maxTouchPoints > 0 ||
-																navigator.msMaxTouchPoints > 0
-															)}
-														placeholder={placeholder ? placeholder : $i18n.t('Send a Message')}
-														largeTextAsFile={($settings?.largeTextAsFile ?? false) && !shiftKey}
-														autocomplete={$config?.features?.enable_autocomplete_generation &&
-															($settings?.promptAutocomplete ?? false)}
-														generateAutoCompletion={async (text) => {
-															if (selectedModelIds.length === 0 || !selectedModelIds.at(0)) {
-																return null;
-															}
-
-															const res = await generateAutoCompletion(
-																localStorage.token,
-																selectedModelIds.at(0),
-																text,
-																history?.currentId
-																	? createMessagesList(history, history.currentId)
-																	: null,
-																'general'
-															).catch((error) => {
-																console.log(error);
-
-																return null;
-															});
-
-															console.log(res);
-															return res;
-														}}
-														{suggestions}
-														oncompositionstart={() => (isComposing = true)}
-														oncompositionend={(e) => {
-															compositionEndedAt = e.timeStamp;
-															isComposing = false;
-														}}
-														on:keydown={async (e) => {
-															e = e.detail.event;
-
-															const isCtrlPressed = e.ctrlKey || e.metaKey; // metaKey is for Cmd key on Mac
-															const suggestionsContainerElement =
-																document.getElementById('suggestions-container');
-
-															if (e.key === 'Escape') {
-																stopResponse();
-															}
-
-															if (prompt === '' && e.key == 'ArrowUp') {
-																e.preventDefault();
-
-																const userMessageElement = [
-																	...(document
-																		.getElementById(messagesContainerId)
-																		?.getElementsByClassName('user-message') ?? [])
-																]?.at(-1);
-
-																if (userMessageElement) {
-																	userMessageElement.scrollIntoView({ block: 'center' });
-																	const editButton = [
-																		...userMessageElement.getElementsByClassName(
-																			'edit-user-message-button'
-																		)
-																	]?.at(-1);
-
-																	editButton?.click();
-																}
-															}
-
-															if (!suggestionsContainerElement) {
-																if (
-																	!$mobile ||
-																	!(
-																		'ontouchstart' in window ||
-																		navigator.maxTouchPoints > 0 ||
-																		navigator.msMaxTouchPoints > 0
-																	)
-																) {
-																	if (inOrNearComposition(e)) {
-																		return;
-																	}
-
-																	// Uses keyCode '13' for Enter key for chinese/japanese keyboards.
-																	//
-																	// Depending on the user's settings, it will send the message
-																	// either when Enter is pressed or when Ctrl+Enter is pressed.
-																	const enterPressed =
-																		($settings?.ctrlEnterToSend ?? false)
-																			? (e.key === 'Enter' || e.keyCode === 13) &&
-																				isCtrlPressed &&
-																				!e.shiftKey
-																			: (e.key === 'Enter' || e.keyCode === 13) && !e.shiftKey;
-
-																	if (enterPressed) {
-																		e.preventDefault();
-																		if (prompt !== '' || files.length > 0) {
-																			dispatch('submit', prompt);
-																		}
-																	}
-																}
-															}
-
-															if (
-																$settings?.keyboardShortcuts !== false &&
-																matchKeybinding(e) === Shortcut.CLEAR_INPUT_SELECTIONS
-															) {
-																console.log('Escape');
-																atSelectedModel = undefined;
-																selectedToolIds = [];
-																selectedFilterIds = [];
-
-																webSearchEnabled = false;
-																imageGenerationEnabled = false;
-																videoGenerationEnabled = false;
-																codeInterpreterEnabled = false;
-															}
-														}}
-														on:paste={async (e) => {
-															e = e.detail.event;
-															console.log(e);
-
-															const clipboardData = e.clipboardData || window.clipboardData;
-
-															if (clipboardData && clipboardData.items) {
-																for (const item of clipboardData.items) {
-																	if (item.type === 'text/plain') {
-																		if (($settings?.largeTextAsFile ?? false) && !shiftKey) {
-																			const text = clipboardData.getData('text/plain');
-
-																			if (text.length > PASTED_TEXT_CHARACTER_LIMIT) {
-																				e.preventDefault();
-																				const blob = new Blob([text], { type: 'text/plain' });
-																				const file = new File(
-																					[blob],
-																					`Pasted_Text_${Date.now()}.txt`,
-																					{
-																						type: 'text/plain'
-																					}
-																				);
-
-																				await uploadFileHandler(file, true, { context: 'full' });
-																			}
-																		}
-																	} else {
-																		const file = item.getAsFile();
-																		if (file) {
-																			await inputFilesHandler([file]);
-																			e.preventDefault();
-																		}
-																	}
-																}
-															}
-														}}
-													/>
-												{/key}
-											{/key}
-										{/if}
-									</div>
-								</div>
-
-								<div class=" flex justify-between mt-0.5 mb-2 mx-0.5 max-w-full" dir="ltr">
-									<div class="ml-1 self-end flex items-center">
-										<InputMenu
-											bind:show={showInputMenu}
-											bind:tab={inputMenuTab}
-											closeOnOutsideClick={inputMenuCloseOnOutsideClick}
-											{chatId}
-											bind:files
-											selectedModels={selectedModelIds}
-											fileUploadCapableModels={getFilesystemUploadMachine(
-												$selectedMachineId,
-												$machines
-											)
-												? selectedModelIds
-												: fileUploadCapableModels}
-											{visionCapableModels}
-											{toolApprovalMode}
-											{onToolApprovalModeChange}
-											{recordActions}
-											{screenCaptureHandler}
-											{inputFilesHandler}
-											uploadFilesHandler={() => {
-												filesInputElement.click();
-											}}
-											uploadGoogleDriveHandler={async () => {
-												try {
-													const maxCount = $config?.file?.max_count ?? null;
-													const filesData = await createPicker(
-														maxCount !== null ? Math.max(1, maxCount - files.length) : undefined
-													);
-													if (filesData) {
-														await inputFilesHandler(filesData.files);
-														for (const error of filesData.errors) {
-															toast.error(
-																$i18n.t('Error accessing Google Drive: {{error}}', { error })
-															);
-														}
-													} else {
-														console.log('No files were selected from Google Drive');
-													}
-												} catch (error) {
-													console.error('Google Drive Error:', error);
-													toast.error(
-														$i18n.t('Error accessing Google Drive: {{error}}', {
-															error: error.message
-														})
-													);
-												}
-											}}
-											uploadOneDriveHandler={async (authorityType) => {
-												try {
-													const maxCount = $config?.file?.max_count ?? null;
-													const filesData = await pickAndDownloadFiles(
-														authorityType,
-														maxCount !== null ? Math.max(1, maxCount - files.length) : undefined
-													);
-													if (filesData) {
-														await inputFilesHandler(filesData.files);
-														for (const error of filesData.errors) {
-															toast.error(
-																$i18n.t('Error accessing OneDrive: {{error}}', { error })
-															);
-														}
-													} else {
-														console.log('No files were selected from OneDrive');
-													}
-												} catch (error) {
-													console.error('OneDrive Error:', error);
-													toast.error(
-														$i18n.t('Error accessing OneDrive: {{error}}', {
-															error: error.message
-														})
-													);
-												}
-											}}
-											{onUpload}
-											onClose={async () => {
-												await tick();
-
-												if (!$mobile) {
-													const chatInput = document.getElementById(inputId);
-													chatInput?.focus();
-												}
-											}}
-										>
-											<button
-												type="button"
-												id="input-menu-button"
-												class="bg-transparent hover:bg-base-100/40 text-base-700 dark:text-base-0 dark:hover:bg-base-800/40 rounded-full size-[1.875rem] flex justify-center items-center outline-hidden focus:outline-hidden shrink-0"
-												aria-label={$i18n.t('More')}
-											>
-												<PlusAlt className="size-5" />
-											</button>
-
-											<svelte:fragment slot="terminal">
-												{#if showMachineSelector && machineControlsInMenu}
-													<MachineMenu
-														{selectedMachineId}
-														modelId={selectedModels[0] ?? null}
-														inMenu
-														bind:tab={inputMenuTab}
-														{chatId}
-														bind:machineContext
-														disabled={isActive || !machineSelectionEnabled}
-													/>
-													{#if inputMenuTab === ''}
-														<div class="h-px mx-1 my-1 bg-base-100 dark:bg-base-800"></div>
+														</Tooltip>
 													{/if}
-												{/if}
-											</svelte:fragment>
-
-											<!-- Retired menu label: keep its translation. {$i18n.t('Integrations')} -->
-											<svelte:fragment slot="integrations">
-												{#if showWebSearchButton || showImageGenerationButton || showVideoGenerationButton || showCodeInterpreterButton || showToolsButton || showSkillsButton || (toggleFilters && toggleFilters.length > 0)}
-													<IntegrationsMenu
-														{selectedMachineId}
-														{machineSkills}
-														bind:show={showInputMenu}
-														bind:tab={inputMenuTab}
-														selectedModels={selectedModelIds}
-														{toggleFilters}
-														{showWebSearchButton}
-														{showImageGenerationButton}
-														{showVideoGenerationButton}
-														{showCodeInterpreterButton}
-														bind:selectedToolIds
-														bind:selectedSkillIds
-														bind:selectedFilterIds
-														bind:webSearchEnabled
-														bind:imageGenerationEnabled
-														bind:selectedImageModelId
-														bind:videoGenerationEnabled
-														bind:selectedVideoModelId
-														bind:codeInterpreterEnabled
-														oauthRedirectHandler={(tool: {
-															id: string;
-															serverId: string;
-															authType?: string | null;
-														}) => oauthRedirectHandler(tool, chatInputDraft)}
-														{onWebSearchToggle}
-														onShowValves={(e) => {
-															const { type, id } = e;
-															selectedValvesType = type;
-															selectedValvesItemId = id;
-															showValvesModal = true;
-															inputMenuCloseOnOutsideClick = false;
-														}}
-													/>
-												{/if}
-											</svelte:fragment>
-										</InputMenu>
-
-										<div
-											aria-hidden="true"
-											class="flex self-center w-[0.0625rem] h-4 mx-1 bg-base-200/50 dark:bg-base-800/50 shrink-0"
-										></div>
-
-										{#if hasChatVariables}
-											<Tooltip content={$i18n.t('Chat Variables')} placement="top">
-												<button
-													type="button"
-													id="chat-variables-button"
-													class="bg-transparent hover:bg-base-100 text-base-700 dark:text-base-0 dark:hover:bg-base-800 rounded-full size-[1.875rem] flex justify-center items-center outline-hidden focus:outline-hidden shrink-0"
-													aria-label={$i18n.t('Chat Variables')}
-													on:click={() => {
-														dispatch('chatVariables');
-													}}
-												>
-													<CodeBrackets className="size-4.5" strokeWidth="1.5" />
-												</button>
-											</Tooltip>
-										{/if}
-									</div>
-
-									<div
-										use:fitControlLabels
-										class="flex flex-1 items-center min-w-0 overflow-x-auto scrollbar-none"
-									>
-										{#if selectedModelIds.length === 1 && ($models ?? []).find((m) => m.id === selectedModelIds[0])?.has_user_valves && ($_user?.role === 'admin' || ($_user?.permissions?.chat?.valves ?? true))}
-											<div class="ml-1 flex gap-1.5 shrink-0">
-												<Tooltip content={$i18n.t('Valves')} placement="top">
-													<button
-														type="button"
-														id="model-valves-button"
-														aria-label={$i18n.t('Valves')}
-														class="bg-transparent hover:bg-base-100 text-base-700 dark:text-base-0 dark:hover:bg-base-800 rounded-full size-[1.875rem] flex justify-center items-center outline-hidden focus:outline-hidden"
-														on:click={() => {
-															selectedValvesType = 'function';
-															selectedValvesItemId = selectedModelIds[0]?.split('.')[0];
-															showValvesModal = true;
-														}}
-													>
-														<Knobs className="size-4" strokeWidth="1.5" />
-													</button>
-												</Tooltip>
-											</div>
-										{/if}
-
-										<div class="ml-1 flex gap-1.5 shrink-0">
-											{#if showInputSelections && (selectedToolIds ?? []).length > 0 && $visibleControls['chat.selected_tools']}
-												<Tooltip
-													content={$i18n.t('{{COUNT}} Available Tools', {
-														COUNT: (selectedToolIds ?? []).length
-													})}
-												>
-													<button
-														class="translate-y-[0.5px] px-1 flex gap-1 items-center text-base-600 dark:text-base-300 hover:text-base-700 dark:hover:text-base-200 rounded-lg self-center transition"
-														aria-label={$i18n.t('Available Tools')}
-														type="button"
-														on:click={() => {
-															showTools = !showTools;
-														}}
-													>
-														<Wrench className="size-4" strokeWidth="1.75" />
-
-														<span data-input-label class="text-sm">
-															{(selectedToolIds ?? []).length}
-														</span>
-													</button>
-												</Tooltip>
-											{/if}
-
-											{#if showInputSelections && (selectedSkillIds ?? []).length > 0 && $visibleControls['chat.selected_skills']}
-												<Tooltip
-													content={$i18n.t('{{COUNT}} Available Skills', {
-														COUNT: (selectedSkillIds ?? []).length
-													})}
-												>
-													<button
-														class="translate-y-[0.5px] px-1 flex gap-1 items-center text-base-600 dark:text-base-300 hover:text-base-700 dark:hover:text-base-200 rounded-lg self-center transition"
-														aria-label={$i18n.t('Available Skills')}
-														type="button"
-														on:click={() => {
-															showSkills = !showSkills;
-														}}
-													>
-														<Cube className="size-4" strokeWidth="1.75" />
-
-														<span data-input-label class="text-sm">
-															{(selectedSkillIds ?? []).length}
-														</span>
-													</button>
-												</Tooltip>
-											{/if}
-
-											{#each selectedFilterIds as filterId (filterId)}
-												{@const filter = toggleFilters.find((f) => f.id === filterId)}
-												{#if showInputSelections && filter && $visibleControls['chat.selected_filters']}
-													<Tooltip
-														content={resolveLocalizedFunction(
-															filter,
-															$localizedFunctions,
-															$i18n.language
-														)}
-														placement="top"
-													>
-														<button
-															on:click|preventDefault={() => {
-																if (
-																	filter?.has_user_valves &&
-																	($_user?.role === 'admin' ||
-																		($_user?.permissions?.chat?.valves ?? true))
-																) {
-																	selectedValvesType = 'function';
-																	selectedValvesItemId = filterId;
-																	showValvesModal = true;
-																} else {
-																	selectedFilterIds = selectedFilterIds.filter(
-																		(id) => id !== filterId
-																	);
-																}
-															}}
-															type="button"
-															class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {selectedFilterIds.includes(
-																filterId
-															)
-																? 'text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-600/10 border border-sky-200/40 dark:border-sky-500/20'
-																: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '} capitalize"
-														>
-															{#if filter?.icon}
-																<div class="size-4 items-center flex justify-center">
-																	<img
-																		src={filter.icon}
-																		class="size-3.5 {filter.icon.includes('data:image/svg')
-																			? 'dark:invert-[80%]'
-																			: ''}"
-																		style="fill: currentColor;"
-																		alt={resolveLocalizedFunction(
-																			filter,
-																			$localizedFunctions,
-																			$i18n.language
-																		)}
-																	/>
-																</div>
-															{:else}
-																<Sparkles className="size-4" strokeWidth="1.75" />
-															{/if}
-															<!-- svelte-ignore a11y-click-events-have-key-events -->
-															<!-- svelte-ignore a11y-no-static-element-interactions -->
-															<div
-																class="hidden group-hover:block"
-																on:click={(e) => {
-																	e.stopPropagation();
-																	e.preventDefault();
-																	selectedFilterIds = selectedFilterIds.filter(
-																		(id) => id !== filterId
-																	);
-																}}
-															>
-																<XMark className="size-4" strokeWidth="1.75" />
-															</div>
-														</button>
-													</Tooltip>
-												{/if}
-											{/each}
-
-											{#if showInputSelections && webSearchEnabled && showWebSearchButton && $visibleControls['chat.selected_web_search']}
-												<Tooltip content={$i18n.t('Web Search')} placement="top">
-													<button
-														aria-label={$i18n.t('Web Search')}
-														aria-pressed={webSearchEnabled}
-														on:click|preventDefault={() => (webSearchEnabled = !webSearchEnabled)}
-														type="button"
-														class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {webSearchEnabled ||
-														($settings?.webSearch ?? false) === 'always'
-															? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-600/10 border border-sky-200/40 dark:border-sky-500/20'
-															: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
-													>
-														<GlobeAlt className="size-4" strokeWidth="1.75" />
-													</button>
-												</Tooltip>
-											{/if}
-
-											{#if showInputSelections && imageGenerationEnabled && showImageGenerationButton && $visibleControls['chat.selected_image_generation']}
-												<Tooltip
-													content={$imageModels?.find((model) => model.id === selectedImageModelId)
-														?.name ?? $i18n.t('Image')}
-													placement="top"
-												>
-													<button
-														aria-label={$i18n.t('Image')}
-														aria-pressed={imageGenerationEnabled}
-														on:click|preventDefault={() =>
-															(imageGenerationEnabled = !imageGenerationEnabled)}
-														type="button"
-														class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {imageGenerationEnabled
-															? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
-															: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
-													>
-														<Photo className="size-4" strokeWidth="1.75" />
-													</button>
-												</Tooltip>
-											{/if}
-
-											{#if showInputSelections && videoGenerationEnabled && showVideoGenerationButton && $visibleControls['chat.selected_video_generation']}
-												<Tooltip
-													content={$videoModels?.find((model) => model.id === selectedVideoModelId)
-														?.name ?? $i18n.t('Video')}
-													placement="top"
-												>
-													<button
-														aria-label={$i18n.t('Video')}
-														aria-pressed={videoGenerationEnabled}
-														on:click|preventDefault={() =>
-															(videoGenerationEnabled = !videoGenerationEnabled)}
-														type="button"
-														class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {videoGenerationEnabled
-															? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
-															: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
-													>
-														<VideoCamera className="size-4" strokeWidth="1.75" />
-													</button>
-												</Tooltip>
-											{/if}
-
-											{#if showInputSelections && codeInterpreterEnabled && showCodeInterpreterButton && $visibleControls['chat.selected_code_interpreter']}
-												<Tooltip content={$i18n.t('Code Interpreter')} placement="top">
-													<button
-														aria-label={codeInterpreterEnabled
-															? $i18n.t('Disable Code Interpreter')
-															: $i18n.t('Enable Code Interpreter')}
-														aria-pressed={codeInterpreterEnabled}
-														on:click|preventDefault={() =>
-															(codeInterpreterEnabled = !codeInterpreterEnabled)}
-														type="button"
-														class=" group p-[0.375rem] flex gap-1.5 items-center text-sm transition-colors duration-300 max-w-full overflow-hidden {codeInterpreterEnabled
-															? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
-															: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '} {($settings?.highContrastMode ??
-														false)
-															? 'm-1'
-															: 'focus:outline-hidden rounded-full'}"
-													>
-														<Terminal className="size-3.5" strokeWidth="2" />
-													</button>
-												</Tooltip>
-											{/if}
-
-											<!-- Keep this instance mounted to measure the full labels even while the controls are in the menu. -->
-											{#if showMachineSelector}
-												<div data-machine-controls class="flex items-center gap-1.5 shrink-0">
-													<MachineMenu
-														{selectedMachineId}
-														modelId={selectedModels[0] ?? null}
-														bind:show={showMachineMenu}
-														{chatId}
-														bind:machineContext
-														disabled={isActive || !machineSelectionEnabled}
-													/>
 												</div>
-											{/if}
-
-											{#each pendingOAuthTools as pendingTool (pendingTool.id)}
-												<Tooltip content={$i18n.t('Click to connect')} placement="top">
+												<div class=" absolute -top-1 -right-1">
 													<button
-														aria-label={`${$i18n.t('Click to connect')}: ${pendingTool.name}`}
-														on:click|preventDefault={() => {
-															oauthRedirectHandler(pendingTool, chatInputDraft);
-														}}
+														class=" bg-base-0 text-base-1000 border border-base-0 rounded-full {($settings?.highContrastMode ??
+														false)
+															? ''
+															: 'hover-reveal transition'}"
 														type="button"
-														class="flex h-[1.875rem] min-w-0 max-w-full translate-y-[0.0625rem] items-center self-center gap-1 bg-transparent px-1 text-[0.8125rem] leading-none text-base-600 transition-colors duration-150 hover:text-base-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-400 dark:text-base-300 dark:hover:text-base-100 dark:focus-visible:outline-base-500"
-													>
-														<span class="truncate">{pendingTool.name}</span>
-														<ArrowUpLeft className="size-3 shrink-0 rotate-90" strokeWidth="1.5" />
-													</button>
-												</Tooltip>
-											{/each}
-										</div>
-									</div>
-
-									<div class="self-end flex space-x-1 mr-1 min-w-0 gap-[0.03125rem]">
-										{#if $models !== null}
-											<div class="flex min-w-0 max-w-[10rem] items-center sm:max-w-[13rem]">
-												<ModelSelector
-													bind:this={modelSelector}
-													multipleEnabled={multipleModels}
-													bind:selectedModels
-													{onModelSelect}
-													showSetDefault={!history?.currentId}
-													placement="auto"
-													align="end"
-													triggerClassName="items-center gap-1.5 rounded-lg pl-2 pr-1.5 py-1 text-[0.8125rem] font-normal text-base-600 transition-colors duration-100 hover:bg-base-50/40 hover:text-base-700 dark:text-base-300 dark:hover:bg-base-800/40 dark:hover:text-base-200"
-												/>
-											</div>
-										{/if}
-										<ModelControls
-											selectedModels={selectedModelIds}
-											bind:chatFiles
-											bind:params
-											{onParamChange}
-										/>
-
-										{#if isActive && (history.messages[history.currentId]?.user_id ?? $_user?.id) === $_user?.id && prompt === '' && files.length === 0}
-											<div class=" flex items-center">
-												<Tooltip content={$i18n.t('Stop')}>
-													<button
-														aria-label={$i18n.t('Stop')}
-														class="bg-base-0 hover:bg-base-100 text-base-800 dark:bg-base-700 dark:text-base-0 dark:hover:bg-base-800 transition rounded-full p-[0.3125rem]"
+														aria-label={$i18n.t('Remove file')}
 														on:click={() => {
-															stopResponse();
+															files.splice(fileIdx, 1);
+															files = files;
 														}}
 													>
 														<svg
 															xmlns="http://www.w3.org/2000/svg"
-															viewBox="0 0 24 24"
+															viewBox="0 0 20 20"
+															fill="currentColor"
+															aria-hidden="true"
+															class="size-4"
+														>
+															<path
+																d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"
+															/>
+														</svg>
+													</button>
+												</div>
+											</div>
+										{:else}
+											<!-- A chat tab that has not started has no tab of its own to open beside -->
+											<FileItem
+												item={file}
+												name={file.name}
+												type={file.type}
+												size={file?.size}
+												loading={file.status === 'uploading'}
+												dismissible={true}
+												edit={true}
+												small={true}
+												modal={['file', 'collection'].includes(file?.type)}
+												chatId={embedded && !chatId ? null : chatId}
+												tabOptions={{
+													attachedFiles,
+													onAttachmentChange: () => (files = files)
+												}}
+												on:dismiss={async () => {
+													// Remove from UI state
+													files.splice(fileIdx, 1);
+													files = files;
+												}}
+												on:click={() => {
+													console.log(file);
+												}}
+											/>
+										{/if}
+									{/each}
+								</div>
+							{/if}
+
+							<div class="px-2 relative">
+								{#if prompt.split('\n').length > 2}
+									<button
+										type="button"
+										class="absolute top-2.5 right-3 z-20 p-1 rounded-lg hover:bg-base-100/50 dark:hover:bg-base-800/50"
+										aria-label={$i18n.t('Expand input')}
+										on:click={() => {
+											showInputModal = true;
+										}}
+									>
+										<Expand />
+									</button>
+								{/if}
+
+								<div
+									class="scrollbar-hidden rtl:text-right ltr:text-left bg-transparent dark:text-base-100 outline-hidden w-full pb-0.5 px-1 resize-none h-fit max-h-96 overflow-auto {files.length ===
+									0
+										? atSelectedModel !== undefined
+											? 'pt-1'
+											: 'pt-2'
+										: ''}"
+									id={`${inputId}-container`}
+									on:input={handleTypingInput}
+								>
+									{#if suggestions}
+										{#key $settings?.richTextInput ?? true}
+											{#key $settings?.showFormattingToolbar ?? false}
+												<RichTextInput
+													bind:this={chatInputElement}
+													id={inputId}
+													editable={!showInputModal}
+													onChange={(content) => {
+														prompt = content.md;
+														inputContent = content;
+														command = getCommand();
+													}}
+													json={true}
+													richText={$settings?.richTextInput ?? true}
+													messageInput={true}
+													{autofocus}
+													followUpSuggestion={!generating &&
+													history?.messages?.[history?.currentId]?.role === 'assistant' &&
+													history?.messages?.[history?.currentId]?.done
+														? (history.messages[history.currentId].followUps?.[0] ?? '')
+														: ''}
+													showFormattingToolbar={$settings?.showFormattingToolbar ?? false}
+													floatingMenuPlacement={'top-start'}
+													insertPromptAsRichText={$settings?.insertPromptAsRichText ?? false}
+													shiftEnter={!($settings?.ctrlEnterToSend ?? false) &&
+														!$mobile &&
+														!(
+															'ontouchstart' in window ||
+															navigator.maxTouchPoints > 0 ||
+															navigator.msMaxTouchPoints > 0
+														)}
+													placeholder={placeholder ? placeholder : $i18n.t('Send a Message')}
+													largeTextAsFile={($settings?.largeTextAsFile ?? false) && !shiftKey}
+													autocomplete={$config?.features?.enable_autocomplete_generation &&
+														($settings?.promptAutocomplete ?? false)}
+													generateAutoCompletion={async (text) => {
+														if (selectedModelIds.length === 0 || !selectedModelIds.at(0)) {
+															return null;
+														}
+
+														const res = await generateAutoCompletion(
+															localStorage.token,
+															selectedModelIds.at(0),
+															text,
+															history?.currentId
+																? createMessagesList(history, history.currentId)
+																: null,
+															'general'
+														).catch((error) => {
+															console.log(error);
+
+															return null;
+														});
+
+														console.log(res);
+														return res;
+													}}
+													{suggestions}
+													oncompositionstart={() => (isComposing = true)}
+													oncompositionend={(e) => {
+														compositionEndedAt = e.timeStamp;
+														isComposing = false;
+													}}
+													on:keydown={async (e) => {
+														e = e.detail.event;
+
+														const isCtrlPressed = e.ctrlKey || e.metaKey; // metaKey is for Cmd key on Mac
+														const suggestionsContainerElement =
+															document.getElementById('suggestions-container');
+
+														if (e.key === 'Escape') {
+															stopResponse();
+														}
+
+														if (prompt === '' && e.key == 'ArrowUp') {
+															e.preventDefault();
+
+															const userMessageElement = [
+																...(document
+																	.getElementById(messagesContainerId)
+																	?.getElementsByClassName('user-message') ?? [])
+															]?.at(-1);
+
+															if (userMessageElement) {
+																userMessageElement.scrollIntoView({ block: 'center' });
+																const editButton = [
+																	...userMessageElement.getElementsByClassName(
+																		'edit-user-message-button'
+																	)
+																]?.at(-1);
+
+																editButton?.click();
+															}
+														}
+
+														if (!suggestionsContainerElement) {
+															if (
+																!$mobile ||
+																!(
+																	'ontouchstart' in window ||
+																	navigator.maxTouchPoints > 0 ||
+																	navigator.msMaxTouchPoints > 0
+																)
+															) {
+																if (inOrNearComposition(e)) {
+																	return;
+																}
+
+																// Uses keyCode '13' for Enter key for chinese/japanese keyboards.
+																//
+																// Depending on the user's settings, it will send the message
+																// either when Enter is pressed or when Ctrl+Enter is pressed.
+																const enterPressed =
+																	($settings?.ctrlEnterToSend ?? false)
+																		? (e.key === 'Enter' || e.keyCode === 13) &&
+																			isCtrlPressed &&
+																			!e.shiftKey
+																		: (e.key === 'Enter' || e.keyCode === 13) && !e.shiftKey;
+
+																if (enterPressed) {
+																	e.preventDefault();
+																	if (prompt !== '' || files.length > 0) {
+																		dispatch('submit', prompt);
+																	}
+																}
+															}
+														}
+
+														if (
+															$settings?.keyboardShortcuts !== false &&
+															matchKeybinding(e) === Shortcut.CLEAR_INPUT_SELECTIONS
+														) {
+															console.log('Escape');
+															atSelectedModel = undefined;
+															selectedToolIds = [];
+															selectedFilterIds = [];
+
+															webSearchEnabled = false;
+															imageGenerationEnabled = false;
+															videoGenerationEnabled = false;
+															codeInterpreterEnabled = false;
+														}
+													}}
+													on:paste={async (e) => {
+														e = e.detail.event;
+														console.log(e);
+
+														const clipboardData = e.clipboardData || window.clipboardData;
+
+														if (clipboardData && clipboardData.items) {
+															for (const item of clipboardData.items) {
+																if (item.type === 'text/plain') {
+																	if (($settings?.largeTextAsFile ?? false) && !shiftKey) {
+																		const text = clipboardData.getData('text/plain');
+
+																		if (text.length > PASTED_TEXT_CHARACTER_LIMIT) {
+																			e.preventDefault();
+																			const blob = new Blob([text], { type: 'text/plain' });
+																			const file = new File(
+																				[blob],
+																				`Pasted_Text_${Date.now()}.txt`,
+																				{
+																					type: 'text/plain'
+																				}
+																			);
+
+																			await uploadFileHandler(file, true, { context: 'full' });
+																		}
+																	}
+																} else {
+																	const file = item.getAsFile();
+																	if (file) {
+																		await inputFilesHandler([file]);
+																		e.preventDefault();
+																	}
+																}
+															}
+														}
+													}}
+												/>
+											{/key}
+										{/key}
+									{/if}
+								</div>
+							</div>
+
+							<div class=" flex justify-between mt-0.5 mb-2 mx-0.5 max-w-full" dir="ltr">
+								<div class="ml-1 self-end flex items-center">
+									<InputMenu
+										bind:show={showInputMenu}
+										bind:tab={inputMenuTab}
+										closeOnOutsideClick={inputMenuCloseOnOutsideClick}
+										{chatId}
+										bind:files
+										selectedModels={selectedModelIds}
+										fileUploadCapableModels={getFilesystemUploadMachine(
+											$selectedMachineId,
+											$machines
+										)
+											? selectedModelIds
+											: fileUploadCapableModels}
+										{visionCapableModels}
+										{toolApprovalMode}
+										{onToolApprovalModeChange}
+										{recordActions}
+										{screenCaptureHandler}
+										{inputFilesHandler}
+										uploadFilesHandler={() => {
+											filesInputElement.click();
+										}}
+										uploadGoogleDriveHandler={async () => {
+											try {
+												const maxCount = $config?.file?.max_count ?? null;
+												const filesData = await createPicker(
+													maxCount !== null ? Math.max(1, maxCount - files.length) : undefined
+												);
+												if (filesData) {
+													await inputFilesHandler(filesData.files);
+													for (const error of filesData.errors) {
+														toast.error(
+															$i18n.t('Error accessing Google Drive: {{error}}', { error })
+														);
+													}
+												} else {
+													console.log('No files were selected from Google Drive');
+												}
+											} catch (error) {
+												console.error('Google Drive Error:', error);
+												toast.error(
+													$i18n.t('Error accessing Google Drive: {{error}}', {
+														error: error.message
+													})
+												);
+											}
+										}}
+										uploadOneDriveHandler={async (authorityType) => {
+											try {
+												const maxCount = $config?.file?.max_count ?? null;
+												const filesData = await pickAndDownloadFiles(
+													authorityType,
+													maxCount !== null ? Math.max(1, maxCount - files.length) : undefined
+												);
+												if (filesData) {
+													await inputFilesHandler(filesData.files);
+													for (const error of filesData.errors) {
+														toast.error($i18n.t('Error accessing OneDrive: {{error}}', { error }));
+													}
+												} else {
+													console.log('No files were selected from OneDrive');
+												}
+											} catch (error) {
+												console.error('OneDrive Error:', error);
+												toast.error(
+													$i18n.t('Error accessing OneDrive: {{error}}', {
+														error: error.message
+													})
+												);
+											}
+										}}
+										{onUpload}
+										onClose={async () => {
+											await tick();
+
+											if (!$mobile) {
+												const chatInput = document.getElementById(inputId);
+												chatInput?.focus();
+											}
+										}}
+									>
+										<button
+											type="button"
+											id="input-menu-button"
+											class="bg-transparent hover:bg-base-100/40 text-base-700 dark:text-base-0 dark:hover:bg-base-800/40 rounded-full size-[1.875rem] flex justify-center items-center outline-hidden focus:outline-hidden shrink-0"
+											aria-label={$i18n.t('More')}
+										>
+											<PlusAlt className="size-5" />
+										</button>
+
+										<svelte:fragment slot="terminal">
+											{#if showMachineSelector && machineControlsInMenu}
+												<MachineMenu
+													{selectedMachineId}
+													modelId={selectedModels[0] ?? null}
+													inMenu
+													bind:tab={inputMenuTab}
+													{chatId}
+													bind:machineContext
+													disabled={isActive || !machineSelectionEnabled}
+												/>
+												{#if inputMenuTab === ''}
+													<div class="h-px mx-1 my-1 bg-base-100 dark:bg-base-800"></div>
+												{/if}
+											{/if}
+										</svelte:fragment>
+
+										<!-- Retired menu label: keep its translation. {$i18n.t('Integrations')} -->
+										<svelte:fragment slot="integrations">
+											{#if showWebSearchButton || showImageGenerationButton || showVideoGenerationButton || showCodeInterpreterButton || showToolsButton || showSkillsButton || (toggleFilters && toggleFilters.length > 0)}
+												<IntegrationsMenu
+													{selectedMachineId}
+													{machineSkills}
+													bind:show={showInputMenu}
+													bind:tab={inputMenuTab}
+													selectedModels={selectedModelIds}
+													{toggleFilters}
+													{showWebSearchButton}
+													{showImageGenerationButton}
+													{showVideoGenerationButton}
+													{showCodeInterpreterButton}
+													bind:selectedToolIds
+													bind:selectedSkillIds
+													bind:selectedFilterIds
+													bind:webSearchEnabled
+													bind:imageGenerationEnabled
+													bind:selectedImageModelId
+													bind:videoGenerationEnabled
+													bind:selectedVideoModelId
+													bind:codeInterpreterEnabled
+													oauthRedirectHandler={(tool: {
+														id: string;
+														serverId: string;
+														authType?: string | null;
+													}) => oauthRedirectHandler(tool, chatInputDraft)}
+													{onWebSearchToggle}
+													onShowValves={(e) => {
+														const { type, id } = e;
+														selectedValvesType = type;
+														selectedValvesItemId = id;
+														showValvesModal = true;
+														inputMenuCloseOnOutsideClick = false;
+													}}
+												/>
+											{/if}
+										</svelte:fragment>
+									</InputMenu>
+
+									<div
+										aria-hidden="true"
+										class="flex self-center w-[0.0625rem] h-4 mx-1 bg-base-200/50 dark:bg-base-800/50 shrink-0"
+									></div>
+
+									{#if hasChatVariables}
+										<Tooltip content={$i18n.t('Chat Variables')} placement="top">
+											<button
+												type="button"
+												id="chat-variables-button"
+												class="bg-transparent hover:bg-base-100 text-base-700 dark:text-base-0 dark:hover:bg-base-800 rounded-full size-[1.875rem] flex justify-center items-center outline-hidden focus:outline-hidden shrink-0"
+												aria-label={$i18n.t('Chat Variables')}
+												on:click={() => {
+													dispatch('chatVariables');
+												}}
+											>
+												<CodeBrackets className="size-4.5" strokeWidth="1.5" />
+											</button>
+										</Tooltip>
+									{/if}
+								</div>
+
+								<div
+									use:fitControlLabels
+									class="flex flex-1 items-center min-w-0 overflow-x-auto scrollbar-none"
+								>
+									{#if selectedModelIds.length === 1 && ($models ?? []).find((m) => m.id === selectedModelIds[0])?.has_user_valves && ($_user?.role === 'admin' || ($_user?.permissions?.chat?.valves ?? true))}
+										<div class="ml-1 flex gap-1.5 shrink-0">
+											<Tooltip content={$i18n.t('Valves')} placement="top">
+												<button
+													type="button"
+													id="model-valves-button"
+													aria-label={$i18n.t('Valves')}
+													class="bg-transparent hover:bg-base-100 text-base-700 dark:text-base-0 dark:hover:bg-base-800 rounded-full size-[1.875rem] flex justify-center items-center outline-hidden focus:outline-hidden"
+													on:click={() => {
+														selectedValvesType = 'function';
+														selectedValvesItemId = selectedModelIds[0]?.split('.')[0];
+														showValvesModal = true;
+													}}
+												>
+													<Knobs className="size-4" strokeWidth="1.5" />
+												</button>
+											</Tooltip>
+										</div>
+									{/if}
+
+									<div class="ml-1 flex gap-1.5 shrink-0">
+										{#if showInputSelections && (selectedToolIds ?? []).length > 0 && $visibleControls['chat.selected_tools']}
+											<Tooltip
+												content={$i18n.t('{{COUNT}} Available Tools', {
+													COUNT: (selectedToolIds ?? []).length
+												})}
+											>
+												<button
+													class="translate-y-[0.5px] px-1 flex gap-1 items-center text-base-600 dark:text-base-300 hover:text-base-700 dark:hover:text-base-200 rounded-lg self-center transition"
+													aria-label={$i18n.t('Available Tools')}
+													type="button"
+													on:click={() => {
+														showTools = !showTools;
+													}}
+												>
+													<Wrench className="size-4" strokeWidth="1.75" />
+
+													<span data-input-label class="text-sm">
+														{(selectedToolIds ?? []).length}
+													</span>
+												</button>
+											</Tooltip>
+										{/if}
+
+										{#if showInputSelections && (selectedSkillIds ?? []).length > 0 && $visibleControls['chat.selected_skills']}
+											<Tooltip
+												content={$i18n.t('{{COUNT}} Available Skills', {
+													COUNT: (selectedSkillIds ?? []).length
+												})}
+											>
+												<button
+													class="translate-y-[0.5px] px-1 flex gap-1 items-center text-base-600 dark:text-base-300 hover:text-base-700 dark:hover:text-base-200 rounded-lg self-center transition"
+													aria-label={$i18n.t('Available Skills')}
+													type="button"
+													on:click={() => {
+														showSkills = !showSkills;
+													}}
+												>
+													<Cube className="size-4" strokeWidth="1.75" />
+
+													<span data-input-label class="text-sm">
+														{(selectedSkillIds ?? []).length}
+													</span>
+												</button>
+											</Tooltip>
+										{/if}
+
+										{#each selectedFilterIds as filterId (filterId)}
+											{@const filter = toggleFilters.find((f) => f.id === filterId)}
+											{#if showInputSelections && filter && $visibleControls['chat.selected_filters']}
+												<Tooltip
+													content={resolveLocalizedFunction(
+														filter,
+														$localizedFunctions,
+														$i18n.language
+													)}
+													placement="top"
+												>
+													<button
+														on:click|preventDefault={() => {
+															if (
+																filter?.has_user_valves &&
+																($_user?.role === 'admin' ||
+																	($_user?.permissions?.chat?.valves ?? true))
+															) {
+																selectedValvesType = 'function';
+																selectedValvesItemId = filterId;
+																showValvesModal = true;
+															} else {
+																selectedFilterIds = selectedFilterIds.filter(
+																	(id) => id !== filterId
+																);
+															}
+														}}
+														type="button"
+														class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {selectedFilterIds.includes(
+															filterId
+														)
+															? 'text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-600/10 border border-sky-200/40 dark:border-sky-500/20'
+															: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '} capitalize"
+													>
+														{#if filter?.icon}
+															<div class="size-4 items-center flex justify-center">
+																<img
+																	src={filter.icon}
+																	class="size-3.5 {filter.icon.includes('data:image/svg')
+																		? 'dark:invert-[80%]'
+																		: ''}"
+																	style="fill: currentColor;"
+																	alt={resolveLocalizedFunction(
+																		filter,
+																		$localizedFunctions,
+																		$i18n.language
+																	)}
+																/>
+															</div>
+														{:else}
+															<Sparkles className="size-4" strokeWidth="1.75" />
+														{/if}
+														<!-- svelte-ignore a11y-click-events-have-key-events -->
+														<!-- svelte-ignore a11y-no-static-element-interactions -->
+														<div
+															class="hidden group-hover:block"
+															on:click={(e) => {
+																e.stopPropagation();
+																e.preventDefault();
+																selectedFilterIds = selectedFilterIds.filter(
+																	(id) => id !== filterId
+																);
+															}}
+														>
+															<XMark className="size-4" strokeWidth="1.75" />
+														</div>
+													</button>
+												</Tooltip>
+											{/if}
+										{/each}
+
+										{#if showInputSelections && webSearchEnabled && showWebSearchButton && $visibleControls['chat.selected_web_search']}
+											<Tooltip content={$i18n.t('Web Search')} placement="top">
+												<button
+													aria-label={$i18n.t('Web Search')}
+													aria-pressed={webSearchEnabled}
+													on:click|preventDefault={() => (webSearchEnabled = !webSearchEnabled)}
+													type="button"
+													class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {webSearchEnabled ||
+													($settings?.webSearch ?? false) === 'always'
+														? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-600/10 border border-sky-200/40 dark:border-sky-500/20'
+														: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
+												>
+													<GlobeAlt className="size-4" strokeWidth="1.75" />
+												</button>
+											</Tooltip>
+										{/if}
+
+										{#if showInputSelections && imageGenerationEnabled && showImageGenerationButton && $visibleControls['chat.selected_image_generation']}
+											<Tooltip
+												content={$imageModels?.find((model) => model.id === selectedImageModelId)
+													?.name ?? $i18n.t('Image')}
+												placement="top"
+											>
+												<button
+													aria-label={$i18n.t('Image')}
+													aria-pressed={imageGenerationEnabled}
+													on:click|preventDefault={() =>
+														(imageGenerationEnabled = !imageGenerationEnabled)}
+													type="button"
+													class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {imageGenerationEnabled
+														? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
+														: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
+												>
+													<Photo className="size-4" strokeWidth="1.75" />
+												</button>
+											</Tooltip>
+										{/if}
+
+										{#if showInputSelections && videoGenerationEnabled && showVideoGenerationButton && $visibleControls['chat.selected_video_generation']}
+											<Tooltip
+												content={$videoModels?.find((model) => model.id === selectedVideoModelId)
+													?.name ?? $i18n.t('Video')}
+												placement="top"
+											>
+												<button
+													aria-label={$i18n.t('Video')}
+													aria-pressed={videoGenerationEnabled}
+													on:click|preventDefault={() =>
+														(videoGenerationEnabled = !videoGenerationEnabled)}
+													type="button"
+													class="group p-[0.375rem] flex gap-1.5 items-center text-sm rounded-full transition-colors duration-300 focus:outline-hidden max-w-full overflow-hidden {videoGenerationEnabled
+														? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
+														: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '}"
+												>
+													<VideoCamera className="size-4" strokeWidth="1.75" />
+												</button>
+											</Tooltip>
+										{/if}
+
+										{#if showInputSelections && codeInterpreterEnabled && showCodeInterpreterButton && $visibleControls['chat.selected_code_interpreter']}
+											<Tooltip content={$i18n.t('Code Interpreter')} placement="top">
+												<button
+													aria-label={codeInterpreterEnabled
+														? $i18n.t('Disable Code Interpreter')
+														: $i18n.t('Enable Code Interpreter')}
+													aria-pressed={codeInterpreterEnabled}
+													on:click|preventDefault={() =>
+														(codeInterpreterEnabled = !codeInterpreterEnabled)}
+													type="button"
+													class=" group p-[0.375rem] flex gap-1.5 items-center text-sm transition-colors duration-300 max-w-full overflow-hidden {codeInterpreterEnabled
+														? ' text-sky-500 dark:text-sky-300 bg-sky-50 hover:bg-sky-100 dark:bg-sky-400/10 dark:hover:bg-sky-700/10 border border-sky-200/40 dark:border-sky-500/20'
+														: 'bg-transparent text-base-600 dark:text-base-300 hover:bg-base-50 dark:hover:bg-base-800 '} {($settings?.highContrastMode ??
+													false)
+														? 'm-1'
+														: 'focus:outline-hidden rounded-full'}"
+												>
+													<Terminal className="size-3.5" strokeWidth="2" />
+												</button>
+											</Tooltip>
+										{/if}
+
+										<!-- Keep this instance mounted to measure the full labels even while the controls are in the menu. -->
+										{#if showMachineSelector}
+											<div data-machine-controls class="flex items-center gap-1.5 shrink-0">
+												<MachineMenu
+													{selectedMachineId}
+													modelId={selectedModels[0] ?? null}
+													bind:show={showMachineMenu}
+													{chatId}
+													bind:machineContext
+													disabled={isActive || !machineSelectionEnabled}
+												/>
+											</div>
+										{/if}
+
+										{#each pendingOAuthTools as pendingTool (pendingTool.id)}
+											<Tooltip content={$i18n.t('Click to connect')} placement="top">
+												<button
+													aria-label={`${$i18n.t('Click to connect')}: ${pendingTool.name}`}
+													on:click|preventDefault={() => {
+														oauthRedirectHandler(pendingTool, chatInputDraft);
+													}}
+													type="button"
+													class="flex h-[1.875rem] min-w-0 max-w-full translate-y-[0.0625rem] items-center self-center gap-1 bg-transparent px-1 text-[0.8125rem] leading-none text-base-600 transition-colors duration-150 hover:text-base-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-base-400 dark:text-base-300 dark:hover:text-base-100 dark:focus-visible:outline-base-500"
+												>
+													<span class="truncate">{pendingTool.name}</span>
+													<ArrowUpLeft className="size-3 shrink-0 rotate-90" strokeWidth="1.5" />
+												</button>
+											</Tooltip>
+										{/each}
+									</div>
+								</div>
+
+								<div class="self-end flex space-x-1 mr-1 min-w-0 gap-[0.03125rem]">
+									{#if $models !== null}
+										<div class="flex min-w-0 max-w-[10rem] items-center sm:max-w-[13rem]">
+											<ModelSelector
+												bind:this={modelSelector}
+												multipleEnabled={multipleModels}
+												bind:selectedModels
+												{onModelSelect}
+												showSetDefault={!history?.currentId}
+												placement="auto"
+												align="end"
+												triggerClassName="items-center gap-1.5 rounded-lg pl-2 pr-1.5 py-1 text-[0.8125rem] font-normal text-base-600 transition-colors duration-100 hover:bg-base-50/40 hover:text-base-700 dark:text-base-300 dark:hover:bg-base-800/40 dark:hover:text-base-200"
+											/>
+										</div>
+									{/if}
+									<ModelControls
+										selectedModels={selectedModelIds}
+										bind:chatFiles
+										bind:params
+										{onParamChange}
+									/>
+
+									{#if isActive && (history.messages[history.currentId]?.user_id ?? $_user?.id) === $_user?.id && prompt === '' && files.length === 0}
+										<div class=" flex items-center">
+											<Tooltip content={$i18n.t('Stop')}>
+												<button
+													aria-label={$i18n.t('Stop')}
+													class="bg-base-0 hover:bg-base-100 text-base-800 dark:bg-base-700 dark:text-base-0 dark:hover:bg-base-800 transition rounded-full p-[0.3125rem]"
+													on:click={() => {
+														stopResponse();
+													}}
+												>
+													<svg
+														xmlns="http://www.w3.org/2000/svg"
+														viewBox="0 0 24 24"
+														fill="currentColor"
+														class="size-5"
+													>
+														<path
+															fill-rule="evenodd"
+															d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12zm6-2.438c0-.724.588-1.312 1.313-1.312h4.874c.725 0 1.313.588 1.313 1.313v4.874c0 .725-.588 1.313-1.313 1.313H9.564a1.312 1.312 0 01-1.313-1.313V9.564z"
+															clip-rule="evenodd"
+														/>
+													</svg>
+												</button>
+											</Tooltip>
+										</div>
+									{:else}
+										{#if !history?.currentId || history.messages[history.currentId]?.done == true}
+											{#if $_user?.role === 'admin' || ($_user?.permissions?.chat?.stt ?? true)}
+												<!-- {$i18n.t('Record voice')} -->
+												<Tooltip content={$i18n.t('Dictate')}>
+													<button
+														id={inputId === 'chat-input'
+															? 'voice-input-button'
+															: `${inputId}-voice-input-button`}
+														class=" text-base-600 dark:text-base-300 hover:text-base-700 dark:hover:text-base-200 transition rounded-full p-1.5 self-center mr-0.5"
+														type="button"
+														on:click={async () => {
+															try {
+																let stream = await navigator.mediaDevices
+																	.getUserMedia({ audio: true })
+																	.catch(function (err) {
+																		toast.error(
+																			$i18n.t(
+																				`Permission denied when accessing microphone: {{error}}`,
+																				{
+																					error: err
+																				}
+																			)
+																		);
+																		return null;
+																	});
+
+																if (stream) {
+																	recording = true;
+																	const tracks = stream.getTracks();
+																	tracks.forEach((track) => track.stop());
+																}
+																stream = null;
+															} catch {
+																toast.error($i18n.t('Permission denied when accessing microphone'));
+															}
+														}}
+														aria-label={$i18n.t('Voice Input')}
+													>
+														<Mic className="size-[1.125rem]" />
+													</button>
+												</Tooltip>
+											{/if}
+										{/if}
+
+										{#if callEnabled && !embedded && prompt === '' && files.length === 0 && showCallButton}
+											<div class=" flex items-center">
+												<!-- {$i18n.t('Call')} -->
+												<Tooltip
+													content={callActive ? $i18n.t('Call in progress') : $i18n.t('Voice mode')}
+												>
+													<button
+														class=" bg-base-1000 text-base-0 hover:bg-base-900 dark:bg-base-0 dark:text-base-1000 dark:hover:bg-base-100 transition rounded-full p-[0.3125rem] self-center"
+														class:call-active={callActive}
+														type="button"
+														on:click={async () => {
+															if (callActive) {
+																voiceCall.set(true);
+																showTabs.set('voice');
+																return;
+															}
+															if (selectedModels.length > 1) {
+																toast.error($i18n.t('Select only one model to call'));
+
+																return;
+															}
+
+															if ($config?.audio?.realtime?.enabled) {
+																voiceCall.set(true);
+																showTabs.set(true);
+																return;
+															}
+
+															// check if user has access to getUserMedia
+															try {
+																let stream = await navigator.mediaDevices.getUserMedia({
+																	audio: true
+																});
+																// If the user grants the permission, proceed to show the call overlay
+
+																if (stream) {
+																	const tracks = stream.getTracks();
+																	tracks.forEach((track) => track.stop());
+																}
+
+																stream = null;
+
+																if ($settings.audio?.tts?.engine === 'browser-kokoro') {
+																	// If the user has not initialized the TTS worker, initialize it
+																	if (!$TTSWorker) {
+																		await TTSWorker.set(
+																			new KokoroWorker({
+																				dtype: $settings.audio?.tts?.engineConfig?.dtype ?? 'fp32'
+																			})
+																		);
+
+																		await $TTSWorker.init();
+																	}
+																}
+
+																voiceCall.set(true);
+																showTabs.set(true);
+															} catch (err) {
+																// If the user denies the permission or an error occurs, show an error message
+																toast.error(
+																	$i18n.t('Permission denied when accessing media devices')
+																);
+															}
+														}}
+														aria-label={callActive
+															? $i18n.t('Return to call')
+															: $i18n.t('Voice mode')}
+													>
+														<Voice className="size-5" strokeWidth="2.5" />
+													</button>
+												</Tooltip>
+											</div>
+										{:else}
+											<div class=" flex items-center">
+												<!-- Preserve the former upload label for i18n extraction: $i18n.t('Waiting for upload...') -->
+												<Tooltip content={$i18n.t('Send message')}>
+													<button
+														id={inputId === 'chat-input'
+															? 'send-message-button'
+															: `${inputId}-send-message-button`}
+														aria-label={$i18n.t('Send message')}
+														class="{!(prompt === '' && files.length === 0)
+															? 'bg-base-1000 text-base-0 hover:bg-base-900 dark:bg-base-0 dark:text-base-1000 dark:hover:bg-base-100 '
+															: 'text-base-0 bg-base-200 dark:text-base-900 dark:bg-base-700 disabled'} transition rounded-full p-[0.3125rem] self-center"
+														type="submit"
+														disabled={prompt === '' && files.length === 0}
+													>
+														<svg
+															xmlns="http://www.w3.org/2000/svg"
+															viewBox="0 0 16 16"
 															fill="currentColor"
 															class="size-5"
 														>
 															<path
 																fill-rule="evenodd"
-																d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12zm6-2.438c0-.724.588-1.312 1.313-1.312h4.874c.725 0 1.313.588 1.313 1.313v4.874c0 .725-.588 1.313-1.313 1.313H9.564a1.312 1.312 0 01-1.313-1.313V9.564z"
+																d="M8 14a.75.75 0 0 1-.75-.75V4.56L4.03 7.78a.75.75 0 0 1-1.06-1.06l4.5-4.5a.75.75 0 0 1 1.06 0l4.5 4.5a.75.75 0 0 1-1.06 1.06L8.75 4.56v8.69A.75.75 0 0 1 8 14Z"
 																clip-rule="evenodd"
 															/>
 														</svg>
 													</button>
 												</Tooltip>
 											</div>
-										{:else}
-											{#if !history?.currentId || history.messages[history.currentId]?.done == true}
-												{#if $_user?.role === 'admin' || ($_user?.permissions?.chat?.stt ?? true)}
-													<!-- {$i18n.t('Record voice')} -->
-													<Tooltip content={$i18n.t('Dictate')}>
-														<button
-															id={inputId === 'chat-input'
-																? 'voice-input-button'
-																: `${inputId}-voice-input-button`}
-															class=" text-base-600 dark:text-base-300 hover:text-base-700 dark:hover:text-base-200 transition rounded-full p-1.5 self-center mr-0.5"
-															type="button"
-															on:click={async () => {
-																try {
-																	let stream = await navigator.mediaDevices
-																		.getUserMedia({ audio: true })
-																		.catch(function (err) {
-																			toast.error(
-																				$i18n.t(
-																					`Permission denied when accessing microphone: {{error}}`,
-																					{
-																						error: err
-																					}
-																				)
-																			);
-																			return null;
-																		});
-
-																	if (stream) {
-																		recording = true;
-																		const tracks = stream.getTracks();
-																		tracks.forEach((track) => track.stop());
-																	}
-																	stream = null;
-																} catch {
-																	toast.error(
-																		$i18n.t('Permission denied when accessing microphone')
-																	);
-																}
-															}}
-															aria-label={$i18n.t('Voice Input')}
-														>
-															<Mic className="size-[1.125rem]" />
-														</button>
-													</Tooltip>
-												{/if}
-											{/if}
-
-											{#if callEnabled && !embedded && prompt === '' && files.length === 0 && showCallButton}
-												<div class=" flex items-center">
-													<!-- {$i18n.t('Call')} -->
-													<Tooltip
-														content={callActive
-															? $i18n.t('Call in progress')
-															: $i18n.t('Voice mode')}
-													>
-														<button
-															class=" bg-base-1000 text-base-0 hover:bg-base-900 dark:bg-base-0 dark:text-base-1000 dark:hover:bg-base-100 transition rounded-full p-[0.3125rem] self-center"
-															class:call-active={callActive}
-															type="button"
-															on:click={async () => {
-																if (callActive) {
-																	voiceCall.set(true);
-																	showTabs.set('voice');
-																	return;
-																}
-																if (selectedModels.length > 1) {
-																	toast.error($i18n.t('Select only one model to call'));
-
-																	return;
-																}
-
-																if ($config?.audio?.realtime?.enabled) {
-																	voiceCall.set(true);
-																	showTabs.set(true);
-																	return;
-																}
-
-																// check if user has access to getUserMedia
-																try {
-																	let stream = await navigator.mediaDevices.getUserMedia({
-																		audio: true
-																	});
-																	// If the user grants the permission, proceed to show the call overlay
-
-																	if (stream) {
-																		const tracks = stream.getTracks();
-																		tracks.forEach((track) => track.stop());
-																	}
-
-																	stream = null;
-
-																	if ($settings.audio?.tts?.engine === 'browser-kokoro') {
-																		// If the user has not initialized the TTS worker, initialize it
-																		if (!$TTSWorker) {
-																			await TTSWorker.set(
-																				new KokoroWorker({
-																					dtype: $settings.audio?.tts?.engineConfig?.dtype ?? 'fp32'
-																				})
-																			);
-
-																			await $TTSWorker.init();
-																		}
-																	}
-
-																	voiceCall.set(true);
-																	showTabs.set(true);
-																} catch (err) {
-																	// If the user denies the permission or an error occurs, show an error message
-																	toast.error(
-																		$i18n.t('Permission denied when accessing media devices')
-																	);
-																}
-															}}
-															aria-label={callActive
-																? $i18n.t('Return to call')
-																: $i18n.t('Voice mode')}
-														>
-															<Voice className="size-5" strokeWidth="2.5" />
-														</button>
-													</Tooltip>
-												</div>
-											{:else}
-												<div class=" flex items-center">
-													<!-- Preserve the former upload label for i18n extraction: $i18n.t('Waiting for upload...') -->
-													<Tooltip content={$i18n.t('Send message')}>
-														<button
-															id={inputId === 'chat-input'
-																? 'send-message-button'
-																: `${inputId}-send-message-button`}
-															aria-label={$i18n.t('Send message')}
-															class="{!(prompt === '' && files.length === 0)
-																? 'bg-base-1000 text-base-0 hover:bg-base-900 dark:bg-base-0 dark:text-base-1000 dark:hover:bg-base-100 '
-																: 'text-base-0 bg-base-200 dark:text-base-900 dark:bg-base-700 disabled'} transition rounded-full p-[0.3125rem] self-center"
-															type="submit"
-															disabled={prompt === '' && files.length === 0}
-														>
-															<svg
-																xmlns="http://www.w3.org/2000/svg"
-																viewBox="0 0 16 16"
-																fill="currentColor"
-																class="size-5"
-															>
-																<path
-																	fill-rule="evenodd"
-																	d="M8 14a.75.75 0 0 1-.75-.75V4.56L4.03 7.78a.75.75 0 0 1-1.06-1.06l4.5-4.5a.75.75 0 0 1 1.06 0l4.5 4.5a.75.75 0 0 1-1.06 1.06L8.75 4.56v8.69A.75.75 0 0 1 8 14Z"
-																	clip-rule="evenodd"
-																/>
-															</svg>
-														</button>
-													</Tooltip>
-												</div>
-											{/if}
 										{/if}
-									</div>
+									{/if}
 								</div>
 							</div>
 						</div>
@@ -3288,207 +3230,6 @@
 {/if}
 
 <style>
-	.gemini-composer-wrap {
-		--gemini-c1: #4285f4;
-		--gemini-c2: #9b72cb;
-		--gemini-c3: #d96570;
-		--gemini-c4: #4fc3f7;
-		--gemini-idle-aura: 0.14;
-		--gemini-focus-aura: 0.28;
-		--gemini-active-aura: 0.34;
-		--gemini-active-ring: 0.72;
-		border-radius: 1.625rem;
-		isolation: isolate;
-	}
-
-	:global(.dark) .gemini-composer-wrap {
-		--gemini-idle-aura: 0.18;
-		--gemini-focus-aura: 0.36;
-		--gemini-active-aura: 0.46;
-		--gemini-active-ring: 0.9;
-	}
-
-	.gemini-composer-wrap[data-gemini-mode='home'] .gemini-card {
-		box-shadow: 0 10px 30px -6px rgb(15 23 42 / 0.1);
-	}
-
-	:global(.dark) .gemini-composer-wrap[data-gemini-mode='home'] .gemini-card {
-		box-shadow: 0 12px 32px -6px rgb(0 0 0 / 0.42);
-	}
-
-	.gemini-card :global(.input-prose) {
-		color: inherit;
-		--tw-prose-headings: currentColor;
-		--tw-prose-links: currentColor;
-		--tw-prose-bold: currentColor;
-		--tw-prose-quotes: currentColor;
-	}
-
-	.gemini-aura {
-		position: absolute;
-		inset: -6px -10px -10px -10px;
-		border-radius: 2.125rem;
-		z-index: -2;
-		pointer-events: none;
-		background: conic-gradient(
-			from var(--gemini-angle),
-			var(--gemini-c1) 0deg,
-			var(--gemini-c2) 100deg,
-			var(--gemini-c3) 200deg,
-			var(--gemini-c4) 290deg,
-			var(--gemini-c1) 360deg
-		);
-		filter: var(--gemini-aura-filter, blur(26px) saturate(1.15));
-		opacity: var(--gemini-aura-opacity, 0);
-		transform: scale(var(--gemini-aura-scale, 0.98));
-		transition:
-			opacity 500ms cubic-bezier(0.22, 1, 0.36, 1),
-			transform 500ms cubic-bezier(0.22, 1, 0.36, 1),
-			filter 500ms ease;
-	}
-
-	.gemini-ring {
-		position: absolute;
-		inset: -1.5px;
-		border-radius: 1.59375rem;
-		padding: 1.75px;
-		z-index: -1;
-		pointer-events: none;
-		background: conic-gradient(
-			from var(--gemini-angle),
-			var(--gemini-c1) 0deg,
-			var(--gemini-c2) 105deg,
-			var(--gemini-c3) 205deg,
-			var(--gemini-c4) 295deg,
-			var(--gemini-c1) 360deg
-		);
-		-webkit-mask:
-			linear-gradient(#fff 0 0) content-box,
-			linear-gradient(#fff 0 0);
-		-webkit-mask-composite: xor;
-		mask-composite: exclude;
-		opacity: var(--gemini-ring-opacity, 0);
-		transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
-	}
-
-	.gemini-send-pulse {
-		position: absolute;
-		inset: -3px;
-		border-radius: 1.75rem;
-		z-index: -1;
-		pointer-events: none;
-		background: linear-gradient(
-			120deg,
-			var(--gemini-c1),
-			var(--gemini-c2),
-			var(--gemini-c3),
-			var(--gemini-c4)
-		);
-		filter: blur(18px);
-		opacity: 0;
-	}
-
-	.gemini-composer-wrap[data-gemini-mode='home'][data-gemini-state='idle'] {
-		--gemini-aura-opacity: var(--gemini-idle-aura);
-		--gemini-aura-scale: 1;
-		--gemini-ring-opacity: 0.28;
-		--gemini-rotation-duration: 16s;
-	}
-
-	.gemini-composer-wrap[data-gemini-mode='chat'][data-gemini-state='idle']:hover:not(
-			:focus-within
-		) {
-		--gemini-aura-opacity: calc(var(--gemini-idle-aura) * 0.7);
-		--gemini-aura-scale: 1;
-		--gemini-ring-opacity: 0.25;
-	}
-
-	.gemini-composer-wrap[data-gemini-state='idle']:focus-within {
-		--gemini-aura-opacity: var(--gemini-focus-aura);
-		--gemini-aura-scale: 1;
-		--gemini-aura-filter: blur(22px) saturate(1.18);
-		--gemini-ring-opacity: 0.62;
-		--gemini-rotation-duration: 10s;
-	}
-
-	.gemini-composer-wrap[data-gemini-state='thinking'] {
-		--gemini-aura-opacity: calc(var(--gemini-active-aura) * 1.15);
-		--gemini-aura-scale: 1.015;
-		--gemini-aura-filter: blur(28px) saturate(1.3);
-		--gemini-ring-opacity: min(1, calc(var(--gemini-active-ring) * 1.15));
-		--gemini-rotation-duration: 3.8s;
-	}
-
-	.gemini-composer-wrap[data-gemini-state='streaming'] {
-		--gemini-aura-opacity: calc(var(--gemini-active-aura) * 0.88);
-		--gemini-aura-scale: 1.005;
-		--gemini-aura-filter: blur(26px) saturate(1.2);
-		--gemini-ring-opacity: min(1, calc(var(--gemini-active-ring) * 0.92));
-		--gemini-rotation-duration: 5.5s;
-	}
-
-	@media (forced-colors: none) {
-		.gemini-composer-wrap[data-temporary='false'][data-high-contrast='false']:is(
-				[data-gemini-state='idle']:focus-within,
-				[data-gemini-state='thinking'],
-				[data-gemini-state='streaming']
-			)
-			.gemini-card {
-			border-color: transparent;
-		}
-	}
-
-	@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-		.gemini-composer-wrap[data-high-contrast='false']:is(
-				[data-gemini-mode='home'],
-				:hover,
-				:focus-within,
-				[data-gemini-state='thinking'],
-				[data-gemini-state='streaming']
-			) {
-			--gemini-rotation: gemini-spin;
-		}
-
-		.gemini-aura,
-		.gemini-ring {
-			animation: var(--gemini-rotation, none) var(--gemini-rotation-duration, 12s) linear infinite;
-		}
-
-		.gemini-send-pulse {
-			animation: gemini-send-pulse 760ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-		}
-	}
-
-	/* High-contrast mode: defer to crisp accessibility outline */
-	.gemini-composer-wrap[data-high-contrast='true'] .gemini-aura,
-	.gemini-composer-wrap[data-high-contrast='true'] .gemini-ring,
-	.gemini-composer-wrap[data-high-contrast='true'] .gemini-send-pulse {
-		display: none;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.gemini-aura,
-		.gemini-ring {
-			transition: none;
-		}
-
-		.gemini-send-pulse {
-			display: none;
-		}
-	}
-
-	@media (forced-colors: active) {
-		.gemini-aura,
-		.gemini-ring,
-		.gemini-send-pulse {
-			display: none;
-		}
-
-		.gemini-card {
-			border-color: CanvasText;
-		}
-	}
-
 	.call-active {
 		box-shadow:
 			0 0 8px 2px rgb(0 0 0 / 0.25),

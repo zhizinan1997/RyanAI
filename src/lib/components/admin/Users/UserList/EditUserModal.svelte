@@ -60,7 +60,13 @@
 	let userGroups: any[] | null = null;
 
 	const submitHandler = async () => {
-		const res = await updateUserById(localStorage.token, selectedUser.id, _user).catch((error) => {
+		// The balance shown here is a snapshot from when the list loaded. Sending it back
+		// unchanged would undo whatever the user spent since, so only send an edited balance.
+		const creditChanged = Number(_user.credit) !== Number(selectedUser.credit ?? 0);
+		const res = await updateUserById(localStorage.token, selectedUser.id, {
+			..._user,
+			credit: creditChanged ? _user.credit : undefined
+		}).catch((error) => {
 			toast.error(`${error}`);
 		});
 

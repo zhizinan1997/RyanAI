@@ -6,6 +6,12 @@
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import DeleteCreditLogModal from '$lib/components/admin/Users/DeleteCreditLogModal.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
+	import {
+		creditLogAmount,
+		describeCreditLog,
+		formatCredit,
+		formatCreditAmount
+	} from '$lib/utils/credit';
 
 	const i18n = getContext('i18n');
 
@@ -30,25 +36,6 @@
 
 	const formatDate = (t: number): string => {
 		return new Date(t * 1000).toLocaleString();
-	};
-
-	const formatDesc = (log): string => {
-		const usage = log?.detail?.usage ?? {};
-		if (usage && Object.keys(usage).length > 0) {
-			if (usage.total_price !== undefined && usage.total_price !== null) {
-				return `-${Math.round(usage.total_price * 1e6) / 1e6}`;
-			}
-			if (usage.call_price) {
-				return `-${usage.call_price}`;
-			}
-			if (usage.request_unit_price) {
-				return `-${usage.request_unit_price / 1e6}`;
-			}
-			if (usage.prompt_unit_price || usage.completion_unit_price) {
-				return `-${Math.round(usage.prompt_tokens * usage.prompt_unit_price + usage.completion_tokens * usage.completion_unit_price) / 1e6}`;
-			}
-		}
-		return log?.detail?.desc;
 	};
 
 	let showDeleteLogModal = false;
@@ -146,7 +133,10 @@
 						{$i18n.t('User')}
 					</th>
 					<th scope="col" class="px-3 py-1.5 select-none w-3">
-						{$i18n.t('Credit')}
+						{$i18n.t('Balance Change')}
+					</th>
+					<th scope="col" class="px-3 py-1.5 select-none w-3">
+						{$i18n.t('Balance')}
 					</th>
 					<th scope="col" class="px-3 py-1.5 select-none w-3">
 						{$i18n.t('Model')}
@@ -157,7 +147,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				{#each logs as log}
+				{#each logs as log (log.id)}
 					<tr class="bg-white dark:bg-gray-900 dark:border-gray-850 text-xs group">
 						<td class="px-3 py-1.5 text-left font-medium text-gray-900 dark:text-white w-fit">
 							<div class=" line-clamp-1">
@@ -169,9 +159,21 @@
 								{log.username || log.user_id}
 							</div>
 						</td>
-						<td class="px-3 py-1.5 text-left font-medium text-gray-900 dark:text-white w-fit">
+						<td
+							class="px-3 py-1.5 text-left font-medium tabular-nums w-fit {(creditLogAmount(log) ??
+								0) > 0
+								? 'text-emerald-600 dark:text-emerald-400'
+								: 'text-gray-900 dark:text-white'}"
+						>
 							<div class=" line-clamp-1">
-								{parseFloat(log.credit).toFixed(6)}
+								{formatCreditAmount(creditLogAmount(log))}
+							</div>
+						</td>
+						<td
+							class="px-3 py-1.5 text-left font-medium tabular-nums text-gray-900 dark:text-white w-fit"
+						>
+							<div class=" line-clamp-1">
+								{formatCredit(log.credit)}
 							</div>
 						</td>
 						<td class="px-3 py-1.5 text-left font-medium text-gray-900 dark:text-white w-fit">
@@ -181,7 +183,12 @@
 						</td>
 						<td class="px-3 py-1.5 text-left font-medium text-gray-900 dark:text-white w-fit">
 							<div class=" line-clamp-1">
-								{formatDesc(log)}
+								{describeCreditLog(log, (key) => $i18n.t(key))}
+								{#if log.detail?.kind === 'admin_set' || log.detail?.kind === 'admin_add'}
+									<span class="text-gray-400"
+										>({log.detail?.desc?.replace(/^updated by /, '')})</span
+									>
+								{/if}
 							</div>
 						</td>
 					</tr>

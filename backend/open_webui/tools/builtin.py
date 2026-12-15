@@ -74,6 +74,7 @@ from open_webui.tools.knowledge_fs import kb_exec  # noqa: F401 — re-exported
 from open_webui.utils.access_control.files import has_access_to_note_files
 from open_webui.utils.access_control.notes import has_note_access
 from open_webui.utils.chat_id import is_saved_chat_id
+from open_webui.utils.credit.utils import charge_feature_by_user_id, check_feature_credit_by_user_id
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.notifications import notify_target
 from open_webui.utils.sanitize import sanitize_code
@@ -278,6 +279,32 @@ async def calculate_timestamp(
         return JSONCodec.dumps({'error': str(e)})
 
 
+def _feature_credit_error(user_id: Optional[str], feature: str) -> Optional[str]:
+    """Return an error result when the balance cannot pay for one use of a billed feature."""
+    if not user_id:
+        return None
+    try:
+        check_feature_credit_by_user_id(user_id, feature)
+    except HTTPException as e:
+        return JSONCodec.dumps({'error': e.detail}, ensure_ascii=False)
+    return None
+
+
+def _charge_feature(
+    user_id: Optional[str],
+    feature: str,
+    model_id: Optional[str] = None,
+    metadata: Optional[dict] = None,
+) -> None:
+    """Bill one use of a feature that has run; a billing failure never fails the tool result."""
+    if not user_id:
+        return
+    try:
+        charge_feature_by_user_id(user_id, feature, model_id, metadata=metadata)
+    except Exception as e:
+        log.exception('Billing %s for user %s failed: %s', feature, user_id, e)
+
+
 # Web search tools
 
 
@@ -286,6 +313,7 @@ async def search_web(
     count: Optional[int] = None,
     __request__: Request = None,
     __user__: dict = None,
+    __metadata__: dict = None,
 ) -> str:
     """
     Search the public web for information. Best for current events, external references,
@@ -306,7 +334,10 @@ async def search_web(
         max_count = 5 if configured is None else configured
         count = max(1, min(count, max_count)) if count is not None else max_count
 
+        if credit_error := _feature_credit_error(user.id if user else None, 'web_search'):
+            return credit_error
         results = await _search_web(__request__, engine, query, user)
+        _charge_feature(user.id if user else None, 'web_search', metadata=__metadata__)
 
         # Limit results
         results = results[:count] if results else []
@@ -379,10 +410,13 @@ async def generate_image(
 
     try:
         user = UserModel(**__user__) if __user__ else None
+        image_model = get_requested_image_model(__metadata__)
 
+        if credit_error := _feature_credit_error(user.id if user else None, 'image_generation'):
+            return credit_error
         images = await image_generations(
             request=__request__,
-            form_data=CreateImageForm(prompt=prompt, size=size, model=get_requested_image_model(__metadata__)),
+            form_data=CreateImageForm(prompt=prompt, size=size, model=image_model),
             metadata=(
                 {'channel_id': __chat_id__.removeprefix('channel:'), 'message_id': __message_id__}
                 if isinstance(__chat_id__, str) and __chat_id__.startswith('channel:')
@@ -390,6 +424,8 @@ async def generate_image(
             ),
             user=user,
         )
+        if images:
+            _charge_feature(user.id if user else None, 'image_generation', image_model, __metadata__)
 
         await upload_files_to_machine(__request__, user, images, __metadata__ or {}, {'__event_call__': __event_call__})
 
@@ -469,6 +505,8 @@ async def edit_image(
                 data = await get_machine_file(__request__, user, __metadata__ or {}, url, max_bytes=50 * 1024 * 1024)
                 url = await asyncio.to_thread(get_image_data_url, data)
             resolved_images.append(url)
+        if credit_error := _feature_credit_error(user.id if user else None, 'image_generation'):
+            return credit_error
         images = await image_edits(
             request=__request__,
             form_data=EditImageForm(
@@ -481,6 +519,13 @@ async def edit_image(
             ),
             user=user,
         )
+        if images:
+            _charge_feature(
+                user.id if user else None,
+                'image_generation',
+                get_requested_image_model(__metadata__),
+                __metadata__,
+            )
 
         await upload_files_to_machine(__request__, user, images, __metadata__ or {}, {'__event_call__': __event_call__})
 
@@ -801,6 +846,10 @@ async def execute_code(
             )
             code = blocking_code + '\n' + code
 
+        billed_user_id = (__user__ or {}).get('id')
+        if credit_error := _feature_credit_error(billed_user_id, 'code_interpreter'):
+            return credit_error
+
         engine = await Config.get('code_interpreter.engine', 'pyodide')
         if engine == 'pyodide':
             # Execute via frontend pyodide using bidirectional event call
@@ -832,10 +881,12 @@ async def execute_code(
                     stdout = output.get('stdout', '')
                     stderr = output.get('stderr', '')
                     result = output.get('result', '')
+                    _charge_feature(billed_user_id, 'code_interpreter', metadata=__metadata__)
             else:
                 stdout = ''
                 stderr = ''
                 result = str(output) if output else ''
+                _charge_feature(billed_user_id, 'code_interpreter', metadata=__metadata__)
 
         elif engine == 'jupyter':
             from open_webui.utils.code_interpreter import execute_code_jupyter
@@ -853,6 +904,7 @@ async def execute_code(
             stdout = output.get('stdout', '')
             stderr = output.get('stderr', '')
             result = output.get('result', '')
+            _charge_feature(billed_user_id, 'code_interpreter', metadata=__metadata__)
 
         else:
             return JSONCodec.dumps({'error': f'Unknown code interpreter engine: {engine}'})

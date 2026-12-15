@@ -98,6 +98,7 @@ async def _check_daily_credit_reset(app) -> None:
         'lottery.daily_reset.enable',
         'lottery.daily_reset.credit',
         'lottery.daily_reset.mark',
+        'lottery.daily_reset.mode',
     )
     if not config.get('lottery.daily_reset.enable', False):
         return
@@ -127,9 +128,10 @@ async def _check_daily_credit_reset(app) -> None:
         log.warning('Daily credit reset: invalid credit value %r', config.get('lottery.daily_reset.credit'))
         return
 
-    affected = await asyncio.to_thread(Credits.reset_all_credits, credit)
+    mode = 'set' if config.get('lottery.daily_reset.mode') == 'set' else 'topup'
+    affected = await asyncio.to_thread(Credits.reset_all_credits, credit, mode)
     await Config.upsert({'lottery.daily_reset.mark': today})
-    log.info('Daily credit reset complete: set %s credit for %s user(s)', credit, affected)
+    log.info('Daily credit reset (%s) complete: %s credit for %s user(s)', mode, credit, affected)
 
 
 async def scheduler_worker_loop(app) -> None:

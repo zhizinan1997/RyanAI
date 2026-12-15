@@ -65,14 +65,12 @@
 	import { flyAndScale } from '$lib/utils/transitions';
 	import RegenerateMenu from './ResponseMessage/RegenerateMenu.svelte';
 	import StatusHistory from './ResponseMessage/StatusHistory.svelte';
+	import UsageBreakdown from './ResponseMessage/UsageBreakdown.svelte';
+	import CreditChip from './ResponseMessage/CreditChip.svelte';
+	import { messageCreditCost } from '$lib/utils/credit';
 	import FullHeightIframe from '$lib/components/common/FullHeightIframe.svelte';
 	import OutputEditView from './OutputEditView.svelte';
-	import {
-		getOutputText,
-		hasOutputActivity,
-		replaceOutputMessageText,
-		type OutputItem
-	} from './structuredOutput';
+	import { getOutputText, replaceOutputMessageText, type OutputItem } from './structuredOutput';
 	import type { AIErrorPayload } from '$lib/utils/chatError';
 	import { getChatContext } from '$lib/components/chat/context';
 
@@ -176,91 +174,7 @@
 		}
 	}
 
-	type UsageDetail = {
-		label: string;
-		value: string;
-		tone: string;
-	};
-
-	const toFiniteNumber = (value: unknown): number | null => {
-		if (typeof value === 'number' && Number.isFinite(value)) {
-			return value;
-		}
-
-		if (typeof value === 'string' && value.trim() !== '') {
-			const number = Number(value);
-			return Number.isFinite(number) ? number : null;
-		}
-
-		return null;
-	};
-
-	const pickUsageNumber = (
-		usage: Record<string, unknown> | undefined,
-		keys: string[]
-	): number | null => {
-		if (!usage) {
-			return null;
-		}
-
-		for (const key of keys) {
-			const value = toFiniteNumber(usage[key]);
-			if (value !== null) {
-				return value;
-			}
-		}
-
-		return null;
-	};
-
-	const formatUsageNumber = (value: number | null, maximumFractionDigits = 0) =>
-		value === null
-			? '未返回'
-			: new Intl.NumberFormat('zh-CN', {
-					maximumFractionDigits
-				}).format(value);
-
-	const getUsageDetails = (usage: Record<string, unknown> | undefined): UsageDetail[] => {
-		const promptTokens = pickUsageNumber(usage, [
-			'prompt_tokens',
-			'input_tokens',
-			'prompt_eval_count'
-		]);
-		const completionTokens = pickUsageNumber(usage, [
-			'completion_tokens',
-			'output_tokens',
-			'eval_count'
-		]);
-		const totalTokens =
-			pickUsageNumber(usage, ['total_tokens']) ??
-			(promptTokens !== null && completionTokens !== null ? promptTokens + completionTokens : null);
-		const creditCost = pickUsageNumber(usage, ['total_cost', 'total_price', 'cost', 'credit_cost']);
-
-		return [
-			{
-				label: '提问 tokens',
-				value: formatUsageNumber(promptTokens),
-				tone: 'bg-sky-50 text-sky-700 border-sky-100 dark:bg-sky-500/10 dark:text-sky-200 dark:border-sky-500/20'
-			},
-			{
-				label: '模型回答 tokens',
-				value: formatUsageNumber(completionTokens),
-				tone: 'bg-emerald-50 text-emerald-700 border-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-200 dark:border-emerald-500/20'
-			},
-			{
-				label: '总消耗 tokens',
-				value: formatUsageNumber(totalTokens),
-				tone: 'bg-violet-50 text-violet-700 border-violet-100 dark:bg-violet-500/10 dark:text-violet-200 dark:border-violet-500/20'
-			},
-			{
-				label: '消耗积分',
-				value: formatUsageNumber(creditCost, 6),
-				tone: 'bg-amber-50 text-amber-700 border-amber-100 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/20'
-			}
-		];
-	};
-
-	$: usageDetails = getUsageDetails(message.usage);
+	$: creditCost = messageCreditCost(message.usage);
 
 	let usageDetailMaxHeight = '';
 	let usageDetailResizeHandler: (() => void) | null = null;
@@ -346,19 +260,9 @@
 		!(statusEntries.at(-1)?.hidden ?? false);
 	$: outputText = getOutputText(message.output);
 	$: visibleResponseContent = outputText || removeAllDetails(message.content ?? '');
-	$: hasResponseContent = Boolean(
-		(message.output?.length ? outputText : visibleResponseContent).trim()
-	);
-	$: isGenerating = message.done === false && !message.error && !compacting;
+	$: hasResponseContent = Boolean((message.content ?? '').trim() || message.output?.length);
 	$: visibleFiles =
 		message.files?.filter((file) => ['image', 'video', 'file'].includes(file.type)) ?? [];
-	$: showWaitingSkeleton =
-		isGenerating &&
-		!hasResponseContent &&
-		!hasVisibleStatus &&
-		visibleFiles.length === 0 &&
-		!message.code_executions?.length &&
-		(message.output?.length ? !hasOutputActivity(message.output) : !message.content?.trim());
 
 	let edit = false;
 	let editButtonElement: HTMLButtonElement;
@@ -879,16 +783,10 @@
 		style="scroll-margin-top: 3rem;"
 	>
 		<div class={`shrink-0 ltr:mr-2 rtl:ml-2 hidden @lg:flex mt-0.5 `}>
-			<div
-				class="gemini-avatar-wrap relative flex size-7 items-center justify-center"
-				class:is-active={isGenerating && !($settings?.highContrastMode ?? false)}
-			>
-				<div class="gemini-avatar-halo" aria-hidden="true"></div>
-				<ProfileImage
-					src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${model?.id ?? message.model}&lang=${$i18n.language}&v=${model?.info?.updated_at}`}
-					className={'relative z-10 size-7 assistant-message-profile-image'}
-				/>
-			</div>
+			<ProfileImage
+				src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${model?.id ?? message.model}&lang=${$i18n.language}&v=${model?.info?.updated_at}`}
+				className={'size-7 assistant-message-profile-image'}
+			/>
 		</div>
 
 		<div class="flex-auto w-0 pl-1 relative">
@@ -1158,16 +1056,10 @@
 								/>
 							{/if}
 
-							{#if showWaitingSkeleton}
-								<div class="my-2 space-y-2 max-w-md" aria-hidden="true">
-									<div class="gemini-skeleton-bar w-full"></div>
-									<div class="gemini-skeleton-bar w-5/6" style:--sweep-delay="140ms"></div>
-									<div class="gemini-skeleton-bar w-3/5" style:--sweep-delay="280ms"></div>
-								</div>
-							{:else if isGenerating && hasResponseContent}
-								<div class="text-[0.90625rem] leading-relaxed" aria-hidden="true">
+							{#if !compacting && !message.done && !message.error && (hasResponseContent || !hasVisibleStatus)}
+								<div class="text-[0.90625rem] leading-relaxed">
 									<span
-										class="gemini-stream-cursor inline-block w-[0.25rem] h-3.5 rounded-xs ml-0.5 align-text-bottom"
+										class="inline-block w-[0.125rem] h-3.5 bg-base-400 dark:bg-base-500 ml-0.5 animate-cursor-pulse align-text-bottom"
 									></span>
 								</div>
 							{/if}
@@ -1501,39 +1393,14 @@
 											slot="tooltip"
 											id="usage-detail-{message.id}"
 											style={usageDetailMaxHeight}
-											class="w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-gray-900 shadow-lg shadow-gray-900/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:shadow-black/30"
+											class="w-[min(18rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-base-100 bg-base-0 p-3 shadow-lg dark:border-base-800 dark:bg-base-850"
 										>
-											<div class="mb-2 flex items-center justify-between gap-3">
-												<div>
-													<div class="text-sm font-semibold leading-5">消耗详情</div>
-													<div
-														class="mt-0.5 text-[11px] leading-4 text-gray-500 dark:text-gray-400"
-													>
-														本次模型回复
-													</div>
-												</div>
-												<div
-													class="rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[11px] font-medium text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
-												>
-													用量
-												</div>
-											</div>
-
-											<div class="grid grid-cols-2 gap-2">
-												{#each usageDetails as detail}
-													<div class="rounded-lg border p-2.5 {detail.tone}">
-														<div class="text-[11px] leading-4 opacity-80">{detail.label}</div>
-														<div class="mt-1 text-base font-semibold leading-5 tracking-normal">
-															{detail.value}
-														</div>
-													</div>
-												{/each}
-											</div>
+											<UsageBreakdown usage={message.usage} output={message.output} />
 										</div>
 
 										<button
 											type="button"
-											aria-label="查看消耗详情"
+											aria-label={$i18n.t('Usage')}
 											aria-describedby="usage-{message.id}"
 											class=" {isLastMessage || ($settings?.highContrastMode ?? false)
 												? 'visible'
@@ -1987,6 +1854,18 @@
 										{/if}
 									{/if}
 
+									{#if creditCost !== null && $visibleControls['chat.usage']}
+										<CreditChip
+											messageId={message.id}
+											cost={creditCost}
+											usage={message.usage}
+											output={message.output}
+											className={isLastMessage || ($settings?.highContrastMode ?? false)
+												? 'visible'
+												: 'hover-reveal'}
+										/>
+									{/if}
+
 									{#if responseTimestamp}
 										<Tooltip
 											className="flex self-center"
@@ -2043,112 +1922,6 @@
 {/key}
 
 <style>
-	.gemini-avatar-wrap {
-		isolation: isolate;
-	}
-
-	.gemini-avatar-halo {
-		position: absolute;
-		inset: -4px;
-		border-radius: 9999px;
-		z-index: 0;
-		pointer-events: none;
-		background: conic-gradient(
-			#4285f4 0deg,
-			#9b72cb 110deg,
-			#d96570 215deg,
-			#4fc3f7 300deg,
-			#4285f4 360deg
-		);
-		filter: blur(7px) saturate(1.2);
-		opacity: 0;
-		transition: opacity 400ms ease;
-	}
-
-	.gemini-avatar-wrap.is-active .gemini-avatar-halo {
-		opacity: 0.72;
-		animation: gemini-avatar-spin 3s linear infinite;
-	}
-
-	@keyframes gemini-avatar-spin {
-		to {
-			transform: rotate(1turn);
-		}
-	}
-
-	.gemini-skeleton-bar {
-		position: relative;
-		height: 0.6875rem;
-		overflow: hidden;
-		border-radius: 9999px;
-		background-color: rgba(148, 163, 184, 0.14);
-	}
-
-	.gemini-skeleton-bar::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: linear-gradient(
-			90deg,
-			transparent 0%,
-			rgba(66, 133, 244, 0.34) 30%,
-			rgba(155, 114, 203, 0.32) 50%,
-			rgba(217, 101, 112, 0.26) 68%,
-			transparent 100%
-		);
-		animation: gemini-skeleton-sweep 1.8s ease-in-out var(--sweep-delay, 0s) infinite backwards;
-	}
-
-	:global(.dark) .gemini-skeleton-bar::before {
-		background: linear-gradient(
-			90deg,
-			transparent 0%,
-			rgba(96, 165, 250, 0.36) 30%,
-			rgba(183, 148, 244, 0.34) 50%,
-			rgba(240, 128, 138, 0.28) 68%,
-			transparent 100%
-		);
-	}
-
-	@keyframes gemini-skeleton-sweep {
-		from {
-			transform: translateX(-100%);
-		}
-		to {
-			transform: translateX(100%);
-		}
-	}
-
-	.gemini-stream-cursor {
-		background: linear-gradient(180deg, #4285f4, #9b72cb, #d96570);
-		animation: gemini-cursor-breathe 0.9s ease-in-out infinite;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.gemini-avatar-wrap.is-active .gemini-avatar-halo,
-		.gemini-skeleton-bar::before,
-		.gemini-stream-cursor {
-			animation: none;
-		}
-	}
-
-	@media (forced-colors: active) {
-		.gemini-avatar-wrap.is-active .gemini-avatar-halo,
-		.gemini-skeleton-bar::before {
-			display: none;
-			animation: none;
-		}
-
-		.gemini-skeleton-bar {
-			border: 1px solid CanvasText;
-		}
-
-		.gemini-stream-cursor {
-			animation: none;
-			border-inline-start: 3px solid CanvasText;
-		}
-	}
-
 	.buttons::-webkit-scrollbar {
 		display: none; /* for Chrome, Safari and Opera */
 	}

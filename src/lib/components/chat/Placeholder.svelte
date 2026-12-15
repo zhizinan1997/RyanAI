@@ -52,7 +52,6 @@
 
 	export let history;
 	export let chatId = '';
-	export let sendPulseId: string | null = null;
 	export let onNewFolderChat: () => void = () => {};
 	export let folderTabActions: import('svelte').Snippet | undefined = undefined;
 
@@ -64,7 +63,7 @@
 	export let placeholder = '';
 	export let selectedMachineId: Pick<Writable<string | null>, 'subscribe' | 'set'>;
 	export let machineSkills: Writable<any[]>;
-	export let messageInput: MessageInput | undefined = undefined;
+	export let messageInput = null;
 
 	export let selectedToolIds = [];
 	export let selectedSkillIds = [];
@@ -157,8 +156,6 @@
 
 {#snippet composer(defaultPlaceholder = '')}
 	<MessageInput
-		homeMode={!$selectedFolder}
-		{sendPulseId}
 		{selectedMachineId}
 		{machineSelectionEnabled}
 		{disabled}
@@ -214,7 +211,7 @@
 {/snippet}
 
 <div
-	class="placeholder-root relative isolate w-full {$selectedFolder
+	class="w-full {$selectedFolder
 		? 'flex h-full min-h-0 flex-col overflow-hidden'
 		: 'm-auto max-w-[58rem] overflow-x-clip px-1 md:@3xl:px-20 py-24'} text-center"
 >
@@ -267,10 +264,7 @@
 		>
 			<div class="w-full flex flex-col justify-center items-center">
 				{#if showGreeting}
-					<h2
-						class="px-5 max-w-xl mb-1 gemini-greeting text-2xl font-medium line-clamp-1"
-						in:fade={{ duration: 100 }}
-					>
+					<h2 class="px-5 max-w-xl mb-1 text-2xl line-clamp-1" in:fade={{ duration: 100 }}>
 						{greeting}
 					</h2>
 				{:else}
@@ -313,7 +307,7 @@
 						</div>
 
 						<h2
-							class="gemini-greeting text-2xl @sm:text-2xl font-medium line-clamp-1 flex items-center"
+							class=" text-2xl @sm:text-2xl line-clamp-1 flex items-center"
 							in:fade={{ duration: 100 }}
 						>
 							{#if selectedModelName}
@@ -385,6 +379,11 @@
 				? 'mt-2'
 				: ''}"
 		>
+			<!-- Soft halo, like the denser fade around the in-chat composer, so it doesn't float on a vivid background. -->
+			<div
+				aria-hidden="true"
+				class="pointer-events-none absolute -inset-x-8 -inset-y-3 rounded-[3rem] bg-base-0/40 blur-2xl dark:bg-base-900/40"
+			></div>
 			<div class="relative">
 				{@render composer($i18n.t('How can I help you today?'))}
 			</div>
@@ -413,28 +412,3 @@
 		</div>
 	{/if}
 </div>
-
-<style>
-	.gemini-greeting {
-		background: linear-gradient(78deg, #4285f4 0%, #9b72cb 48%, #d96570 100%);
-		-webkit-background-clip: text;
-		background-clip: text;
-		color: transparent;
-	}
-
-	:global(html.high-contrast) .gemini-greeting {
-		background: none;
-		-webkit-background-clip: border-box;
-		background-clip: border-box;
-		color: inherit;
-	}
-
-	@media (forced-colors: active) {
-		.gemini-greeting,
-		:global(html.high-contrast) .gemini-greeting {
-			background: none;
-			color: CanvasText;
-			-webkit-text-fill-color: CanvasText;
-		}
-	}
-</style>

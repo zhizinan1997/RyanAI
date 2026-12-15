@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -21,7 +22,7 @@ from open_webui.env import (
 from open_webui.internal.db import get_db
 from open_webui.models.checkin import CheckinRecord, CheckinRecords
 from open_webui.models.config import Config
-from open_webui.models.credits import Credit
+from open_webui.models.credits import Credit, Credits, SetCreditFormDetail
 from open_webui.models.users import Users
 from open_webui.utils.auth import get_admin_user, get_verified_user
 from open_webui.utils.redis import get_redis_connection, get_sentinels_from_env
@@ -102,11 +103,12 @@ def _create_checkin_record(request: Request, user_id: str, today: str, duplicate
                 db.add(credit_row)
                 db.flush()
 
-            current_credit = Decimal(str(credit_row.credit or 0))
-            new_credit = current_credit + reward
-            db.query(Credit).filter(Credit.user_id == user_id).update(
-                {'credit': new_credit, 'updated_at': now},
-                synchronize_session=False,
+            # Add in SQL so a debit landing at the same moment is not overwritten, and log the reward.
+            Credits.apply_delta_in_session(
+                db,
+                user_id,
+                reward,
+                SetCreditFormDetail(desc='daily check-in', kind='checkin', api_params={'checkin_date': today}),
             )
             db.commit()
     except IntegrityError:
@@ -150,7 +152,9 @@ async def checkin(request: Request, user=Depends(get_verified_user)):
     except Exception:
         pass
 
-    reward = _create_checkin_record(request, user.id, today, 'Already checked in today')
+    # Off the event loop: a blocking SQLite write here would stall the pending async write of
+    # this same request (last_active_at) and both would wait until 'database is locked'.
+    reward = await asyncio.to_thread(_create_checkin_record, request, user.id, today, 'Already checked in today')
     return {'reward': float(reward), 'checked_in_today': True}
 
 
@@ -167,12 +171,18 @@ async def my_history(user=Depends(get_verified_user)):
     ]
 
 
+DAILY_RESET_MODES = ('topup', 'set')
+
+
 class CheckinAdminConfigForm(BaseModel):
     ENABLE_DAILY_CHECKIN: bool = False
     DAILY_CHECKIN_REWARD_CONFIG: str = ''
     CHECKIN_TIMEZONE: str = 'Asia/Shanghai'
     ENABLE_DAILY_CREDIT_RESET: bool = False
     DAILY_RESET_CREDIT: str = '3'
+    # topup: raise balances below the value up to it (top-ups and rewards are kept);
+    # set: overwrite every balance with the value.
+    DAILY_RESET_MODE: str = 'topup'
 
 
 async def _admin_config() -> dict:
@@ -182,13 +192,16 @@ async def _admin_config() -> dict:
         'lottery.timezone',
         'lottery.daily_reset.enable',
         'lottery.daily_reset.credit',
+        'lottery.daily_reset.mode',
     )
+    mode = config.get('lottery.daily_reset.mode')
     return {
         'ENABLE_DAILY_CHECKIN': bool(config.get('lottery.checkin.enable', False)),
         'DAILY_CHECKIN_REWARD_CONFIG': config.get('lottery.reward_config', ''),
         'CHECKIN_TIMEZONE': config.get('lottery.timezone', 'Asia/Shanghai'),
         'ENABLE_DAILY_CREDIT_RESET': bool(config.get('lottery.daily_reset.enable', False)),
         'DAILY_RESET_CREDIT': config.get('lottery.daily_reset.credit', '3'),
+        'DAILY_RESET_MODE': mode if mode in DAILY_RESET_MODES else 'topup',
     }
 
 
@@ -224,15 +237,24 @@ async def set_admin_checkin_config(form: CheckinAdminConfigForm, user=Depends(ge
     except Exception:
         raise HTTPException(status_code=400, detail='Invalid daily reset credit')
 
-    await Config.upsert(
-        {
-            'lottery.checkin.enable': form.ENABLE_DAILY_CHECKIN,
-            'lottery.reward_config': form.DAILY_CHECKIN_REWARD_CONFIG,
-            'lottery.timezone': form.CHECKIN_TIMEZONE,
-            'lottery.daily_reset.enable': form.ENABLE_DAILY_CREDIT_RESET,
-            'lottery.daily_reset.credit': str(form.DAILY_RESET_CREDIT),
-        }
-    )
+    if form.DAILY_RESET_MODE not in DAILY_RESET_MODES:
+        raise HTTPException(status_code=400, detail='Invalid daily reset mode')
+
+    updates = {
+        'lottery.checkin.enable': form.ENABLE_DAILY_CHECKIN,
+        'lottery.reward_config': form.DAILY_CHECKIN_REWARD_CONFIG,
+        'lottery.timezone': form.CHECKIN_TIMEZONE,
+        'lottery.daily_reset.enable': form.ENABLE_DAILY_CREDIT_RESET,
+        'lottery.daily_reset.credit': str(form.DAILY_RESET_CREDIT),
+        'lottery.daily_reset.mode': form.DAILY_RESET_MODE,
+    }
+    if form.ENABLE_DAILY_CREDIT_RESET and not await Config.get('lottery.daily_reset.enable', False):
+        # Turning the reset on must not rewrite every balance right away: mark today as
+        # done so the first reset happens at the next local midnight.
+        today = datetime.now(ZoneInfo(form.CHECKIN_TIMEZONE or 'Asia/Shanghai')).strftime('%Y-%m-%d')
+        updates['lottery.daily_reset.mark'] = today
+
+    await Config.upsert(updates)
     return await _admin_config()
 
 

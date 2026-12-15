@@ -2314,6 +2314,9 @@ DAILY_RESET_CREDIT = os.getenv('DAILY_RESET_CREDIT', '3')
 
 DAILY_RESET_MARK = os.getenv('DAILY_RESET_MARK', '')
 
+# topup: raise balances below DAILY_RESET_CREDIT up to it; set: overwrite every balance.
+DAILY_RESET_MODE = os.getenv('DAILY_RESET_MODE', 'topup')
+
 USAGE_CALCULATE_MODEL_PREFIX_TO_REMOVE = os.getenv('USAGE_CALCULATE_MODEL_PREFIX_TO_REMOVE', '')
 
 USAGE_DEFAULT_ENCODING_MODEL = os.getenv('USAGE_DEFAULT_ENCODING_MODEL', 'gpt-4o')
@@ -3494,6 +3497,7 @@ DEFAULT_CONFIG = {
     'lottery.daily_reset.enable': ENABLE_DAILY_CREDIT_RESET,
     'lottery.daily_reset.credit': DAILY_RESET_CREDIT,
     'lottery.daily_reset.mark': DAILY_RESET_MARK,
+    'lottery.daily_reset.mode': DAILY_RESET_MODE,
     'credit.calculate.model_prefix_to_remove': USAGE_CALCULATE_MODEL_PREFIX_TO_REMOVE,
     'credit.calculate.encoding.default_model': USAGE_DEFAULT_ENCODING_MODEL,
     'credit.calculate.default_request_price': USAGE_CALCULATE_DEFAULT_REQUEST_PRICE,

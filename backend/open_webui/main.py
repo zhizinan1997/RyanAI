@@ -296,6 +296,7 @@ from open_webui.utils.plugin import install_tool_and_function_dependencies
 from open_webui.utils.recurrence import RecurrenceEvaluationTimeout
 from open_webui.utils.redis import get_redis_client
 from open_webui.utils.session_pool import cleanup_response, get_client_timeout, get_session, stream_wrapper
+from open_webui.utils.credit.utils import CREDIT_TASK_EXEMPT_KEY, task_exempt_token
 from open_webui.utils.tool_approval import (
     ResolveToolCallForm,
     build_tool_approval_resume_payload,
@@ -1325,6 +1326,8 @@ async def chat_completion(
         approval_resume = getattr(request.state, 'tool_approval_resume', None)
         metadata = {
             'model_id': model_id,
+            # Title, tags, follow-ups and other internal tasks of this chat are not billed.
+            CREDIT_TASK_EXEMPT_KEY: task_exempt_token(),
             'tool_approval_resume': approval_resume[2]
             if approval_resume and approval_resume[:2] == (chat_id, form_data.get('assistant_message_id'))
             else None,

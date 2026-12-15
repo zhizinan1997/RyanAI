@@ -278,53 +278,58 @@ def convert_ollama_response_to_chat_completions(ollama_response: dict) -> dict:
 
 
 async def convert_ollama_stream_to_chat_completions(user, model_id, form_data, ollama_streaming_response):
-    from open_webui.utils.credit.usage import CreditDeduct
+    from open_webui.utils.credit.usage import CreditDeduct, InsufficientCreditError, credit_stream_error
 
     has_tool_calls = False
     # All chunks in a single completion must share the same id (OpenAI spec).
     completion_id = f'chatcmpl-{str(uuid4())}'
     first = True
-    with CreditDeduct(user=user, model_id=model_id, body=form_data, is_stream=True) as credit_deduct:
-        async for data in ollama_streaming_response.body_iterator:
-            data = JSONCodec.loads(data)
+    try:
+        with CreditDeduct(user=user, model_id=model_id, body=form_data, is_stream=True) as credit_deduct:
+            async for data in ollama_streaming_response.body_iterator:
+                data = JSONCodec.loads(data)
 
-            model = data.get('model', 'ollama')
-            message = data.get('message') or {}
-            message_content = message.get('content', None)
-            reasoning_content = message.get('thinking', None)
-            tool_calls = message.get('tool_calls', None)
-            openai_tool_calls = None
+                model = data.get('model', 'ollama')
+                message = data.get('message') or {}
+                message_content = message.get('content', None)
+                reasoning_content = message.get('thinking', None)
+                tool_calls = message.get('tool_calls', None)
+                openai_tool_calls = None
 
-            if tool_calls:
-                openai_tool_calls = convert_ollama_tool_call_to_chat_completions(tool_calls)
-                has_tool_calls = True
+                if tool_calls:
+                    openai_tool_calls = convert_ollama_tool_call_to_chat_completions(tool_calls)
+                    has_tool_calls = True
 
-            done = data.get('done', False)
-            done_reason = data.get('done_reason')
+                done = data.get('done', False)
+                done_reason = data.get('done_reason')
 
-            usage = None
-            if done:
-                usage = convert_ollama_usage_to_chat_completions(data)
+                usage = None
+                if done:
+                    usage = convert_ollama_usage_to_chat_completions(data)
 
-            data = chat_completion_chunk_template(
-                model, message_content, reasoning_content, openai_tool_calls, usage, message_id=completion_id
-            )
+                data = chat_completion_chunk_template(
+                    model, message_content, reasoning_content, openai_tool_calls, usage, message_id=completion_id
+                )
 
-            # First chunk must carry delta.role (OpenAI spec).
-            if first:
-                data['choices'][0]['delta']['role'] = 'assistant'
-                first = False
+                # First chunk must carry delta.role (OpenAI spec).
+                if first:
+                    data['choices'][0]['delta']['role'] = 'assistant'
+                    first = False
 
-            if done and has_tool_calls:
-                data['choices'][0]['finish_reason'] = 'tool_calls'
-            elif done_reason:
-                data['choices'][0]['finish_reason'] = done_reason
+                if done and has_tool_calls:
+                    data['choices'][0]['finish_reason'] = 'tool_calls'
+                elif done_reason:
+                    data['choices'][0]['finish_reason'] = done_reason
 
-            line = f'data: {JSONCodec.dumps(data)}\n\n'
-            credit_deduct.run(line)
-            yield line
+                line = f'data: {JSONCodec.dumps(data)}\n\n'
+                credit_deduct.run(line)
+                yield line
 
-        yield credit_deduct.usage_message
+            yield credit_deduct.usage_message
+    except InsufficientCreditError as e:
+        # Raised on entry, before any output was passed on.
+        yield credit_stream_error(e.detail)
+        return
 
     yield 'data: [DONE]\n\n'
 

@@ -89,6 +89,7 @@ from open_webui.utils.ask_user import stage_ask_user_tool_calls
 from open_webui.utils.audit import log_model_usage
 from open_webui.utils.auth import get_verified_user_by_id
 from open_webui.utils.chat import generate_chat_completion
+from open_webui.utils.credit.utils import charge_feature_by_user_id, check_feature_credit_by_user_id
 from open_webui.utils.chat_id import is_saved_chat_id, is_temporary_chat_id
 from open_webui.utils.code_interpreter import execute_code_jupyter
 from open_webui.utils.context_compaction import apply_summary_checkpoint, compact_messages, split_messages
@@ -1362,16 +1363,12 @@ async def chat_web_search_handler(request: Request, form_data: dict, extra_param
     )
 
     try:
-        previous_skip_feature_credit = getattr(request.state, 'skip_standalone_feature_credit', False)
-        request.state.skip_standalone_feature_credit = True
-        try:
-            results = await process_web_search(
-                request,
-                SearchForm(queries=queries),
-                user=user,
-            )
-        finally:
-            request.state.skip_standalone_feature_credit = previous_skip_feature_credit
+        # process_web_search bills the search itself, once, when it actually runs.
+        results = await process_web_search(
+            request,
+            SearchForm(queries=queries),
+            user=user,
+        )
 
         if results:
             files = form_data.get('files', [])
@@ -1580,12 +1577,17 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
     if editing:
         # Edit image(s)
         try:
+            check_feature_credit_by_user_id(user.id, 'image_generation', get_requested_image_model(metadata))
             images = await image_edits(
                 request=request,
                 form_data=EditImageForm(prompt=prompt, image=input_images, model=get_requested_image_model(metadata)),
                 metadata=image_metadata,
                 user=user,
             )
+            if images:
+                charge_feature_by_user_id(
+                    user.id, 'image_generation', get_requested_image_model(metadata), metadata=metadata
+                )
             await upload_files_to_machine(request, user, images, machine_metadata, extra_params)
 
             await __event_emitter__(
@@ -1692,12 +1694,17 @@ async def chat_image_generation_handler(request: Request, form_data: dict, extra
                 prompt = user_message
 
         try:
+            check_feature_credit_by_user_id(user.id, 'image_generation', get_requested_image_model(metadata))
             images = await image_generations(
                 request=request,
                 form_data=CreateImageForm(prompt=prompt, model=get_requested_image_model(metadata)),
                 metadata=image_metadata,
                 user=user,
             )
+            if images:
+                charge_feature_by_user_id(
+                    user.id, 'image_generation', get_requested_image_model(metadata), metadata=metadata
+                )
             await upload_files_to_machine(request, user, images, machine_metadata, extra_params)
 
             await __event_emitter__(
@@ -6477,6 +6484,7 @@ async def streaming_chat_response_handler(response, ctx):
                                     """)
                                     code = blocking_code + '\n' + code
 
+                                check_feature_credit_by_user_id(user.id, 'code_interpreter')
                                 ci_engine = await Config.get('code_interpreter.engine')
                                 if ci_engine == 'pyodide':
                                     ci_output = await event_caller(
@@ -6515,6 +6523,9 @@ async def streaming_chat_response_handler(response, ctx):
                                 # (e.g. session disconnected, timeout)
                                 if isinstance(ci_output, dict) and ci_output.get('error'):
                                     ci_output = {'stderr': ci_output['error']}
+                                elif ci_engine in ('pyodide', 'jupyter'):
+                                    # Billed per execution that actually ran.
+                                    charge_feature_by_user_id(user.id, 'code_interpreter', metadata=metadata)
 
                                 if isinstance(ci_output, dict):
                                     stdout = ci_output.get('stdout', '')

@@ -18,7 +18,7 @@ from open_webui.env import ENABLE_PROFILE_IMAGE_URL_FORWARDING, PROFILE_IMAGE_AL
 from open_webui.internal.db import get_async_session
 from open_webui.models.auths import ApiKey, Auths
 from open_webui.models.config import Config
-from open_webui.models.credits import AddCreditForm, Credits, SetCreditForm, SetCreditFormDetail
+from open_webui.models.credits import AddCreditForm, Credits, SetCreditForm, SetCreditFormDetail, format_credit
 from open_webui.models.chat_messages import ChatMessages
 from open_webui.models.chats import Chats
 from open_webui.models.groups import Groups
@@ -83,7 +83,9 @@ PAGE_ITEM_COUNT = 30
 
 
 def _get_credit_map(user_ids: list[str]) -> dict[str, str]:
-    return {credit.user_id: str(credit.credit) for credit in Credits.list_credits_by_user_id(user_ids=user_ids)}
+    return {
+        credit.user_id: format_credit(credit.credit) for credit in Credits.list_credits_by_user_id(user_ids=user_ids)
+    }
 
 
 @router.get('/', response_model=UserGroupIdsListResponse)
@@ -1108,13 +1110,14 @@ async def update_user_by_id(
                             api_path=str(request.url),
                             api_params={'credit': form_data.credit},
                             desc=f'updated by {session_user.name}',
+                            kind='admin_set',
                         ),
                     )
                 )
                 return UserModelResponse(
                     **{
                         **updated_user.model_dump(),
-                        'credit': '%.4f' % credit.credit,
+                        'credit': format_credit(credit.credit),
                     }
                 )
 
@@ -1166,6 +1169,7 @@ async def update_credit_by_user_id(
         api_path=str(request.url),
         api_params=form_data.model_dump(),
         desc=f'updated by {session_user.name}',
+        kind='admin_set' if form_data.credit is not None else 'admin_add',
     )
 
     if form_data.credit is not None:
@@ -1182,7 +1186,9 @@ async def update_credit_by_user_id(
                 user_id=user_id,
                 amount=Decimal(str(form_data.amount)),
                 detail=detail,
-            )
+            ),
+            # An administrator may deliberately take a balance below zero.
+            allow_negative=True,
         )
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -62,6 +62,7 @@ from open_webui.utils.payload import (
 from open_webui.utils.response import convert_responses_usage_to_chat_completions, get_responses_finish_reason
 from open_webui.utils.session_pool import (
     cleanup_response,
+    error_status,
     get_client_timeout,
     get_session,
     stream_wrapper,
@@ -649,7 +650,7 @@ async def speech(request: Request, user=Depends(get_verified_user)):
             # Do not alter, remove, obscure, or replace it except as LICENSE permits:
             # https://docs.openwebui.com/license.
             raise HTTPException(
-                status_code=r.status if r else 500,
+                status_code=error_status(r),
                 detail=detail if detail else 'RyanAI: Server Connection Error',
             )
 
@@ -1729,7 +1730,7 @@ async def generate_chat_completion(
 
             streaming = True
             return StreamingResponse(
-                stream_wrapper(user, model_id, form_data, r, relay, stream_chunks_handler),
+                stream_wrapper(user, form_data.get('model') or model_id, form_data, r, relay, stream_chunks_handler),
                 status_code=r.status,
                 headers=_clean_proxy_headers(r.headers),
             )
@@ -1763,7 +1764,7 @@ async def generate_chat_completion(
 
             with CreditDeduct(
                 user=user,
-                model_id=model_id,
+                model_id=form_data.get('model') or model_id,
                 body=form_data,
                 is_stream=False,
             ) as credit_deduct:
@@ -1775,7 +1776,7 @@ async def generate_chat_completion(
         log.exception(e)
 
         raise HTTPException(
-            status_code=r.status if r else 500,
+            status_code=error_status(r),
             detail=ERROR_MESSAGES.SERVER_CONNECTION_ERROR,
         )
     finally:
@@ -1901,7 +1902,7 @@ async def embeddings(request: Request, form_data: dict, user):
     except Exception as e:
         log.exception(e)
         raise HTTPException(
-            status_code=r.status if r else 500,
+            status_code=error_status(r),
             detail=ERROR_MESSAGES.SERVER_CONNECTION_ERROR,
         )
     finally:
@@ -2034,7 +2035,7 @@ async def responses(
     except Exception as e:
         log.exception(e)
         raise HTTPException(
-            status_code=r.status if r else 500,
+            status_code=error_status(r),
             detail=ERROR_MESSAGES.SERVER_CONNECTION_ERROR,
         )
     finally:
@@ -2161,7 +2162,7 @@ async def proxy(path: str, request: Request, user=Depends(get_verified_user)):
         # Do not alter, remove, obscure, or replace it except as LICENSE permits:
         # https://docs.openwebui.com/license.
         raise HTTPException(
-            status_code=r.status if r else 500,
+            status_code=error_status(r),
             detail='RyanAI: Server Connection Error',
         )
     finally:

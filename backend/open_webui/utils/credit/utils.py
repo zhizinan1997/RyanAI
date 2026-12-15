@@ -1,14 +1,15 @@
 import base64
+import hmac
 import json
+import logging
 import math
+import secrets
 from decimal import Decimal
 from io import BytesIO
 from typing import Optional, Union, Tuple
 
-import httpx
 from jsonpath_ng import parse as jsonpath_parse
 from PIL import Image
-from fastapi import HTTPException
 from pydantic import BaseModel
 
 from open_webui.config import (
@@ -17,11 +18,47 @@ from open_webui.config import (
     USAGE_CALCULATE_FEATURE_CODE_EXECUTE_PRICE,
     USAGE_CALCULATE_FEATURE_WEB_SEARCH_PRICE,
     USAGE_CALCULATE_FEATURE_TOOL_SERVER_PRICE,
+    USAGE_CUSTOM_PRICE_CONFIG,
     CREDIT_NO_CREDIT_MSG,
 )
+from open_webui.constants import TASKS
 from open_webui.models.config import Config
-from open_webui.models.credits import AddCreditForm, Credits, SetCreditFormDetail
+from open_webui.models.credits import (
+    AddCreditForm,
+    Credits,
+    InsufficientCreditError,
+    SetCreditFormDetail,
+    to_decimal,
+)
 from open_webui.models.models import Models, ModelModel
+
+log = logging.getLogger(__name__)
+
+# Set by the server on chat requests (main.py). Internal follow-up work of such a
+# request (title, tags, follow-ups, search queries, memory, compaction...) is not
+# billed to the user. The value is a per-process secret: raw provider routes such as
+# /openai/chat/completions take the request body from the client as-is, so a constant
+# would let a client mark its own calls as free.
+CREDIT_TASK_EXEMPT_KEY = 'credit_task_exempt'
+_TASK_EXEMPT_TOKEN = secrets.token_hex(16)
+
+
+def task_exempt_token() -> str:
+    return _TASK_EXEMPT_TOKEN
+
+
+# Tasks that produce the answer itself are always billed.
+BILLED_TASKS = {str(TASKS.MOA_RESPONSE_GENERATION)}
+
+FEATURE_PRICE_KEYS = {
+    'image_generation': ('credit.calculate.feature.image_gen_price', USAGE_CALCULATE_FEATURE_IMAGE_GEN_PRICE),
+    'code_interpreter': ('credit.calculate.feature.code_execute_price', USAGE_CALCULATE_FEATURE_CODE_EXECUTE_PRICE),
+    'web_search': ('credit.calculate.feature.web_search_price', USAGE_CALCULATE_FEATURE_WEB_SEARCH_PRICE),
+    'direct_tool_servers': ('credit.calculate.feature.tool_server_price', USAGE_CALCULATE_FEATURE_TOOL_SERVER_PRICE),
+}
+
+# Feature and custom prices are configured per 1M uses.
+PER_MILLION = Decimal(1_000_000)
 
 
 def credit_config(key: str, default):
@@ -29,138 +66,164 @@ def credit_config(key: str, default):
     return default if value is None else value
 
 
-def get_model_price(
-    model: Optional[ModelModel] = None,
-    is_embedding: Optional[bool] = False,
-) -> Tuple[
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-    Decimal,
-]:
+def no_credit_message() -> str:
+    return credit_config('credit.no_credit_msg', CREDIT_NO_CREDIT_MSG) or CREDIT_NO_CREDIT_MSG
+
+
+def is_exempt_task(metadata) -> bool:
+    """True for internal background tasks of a chat request, which users are not billed for."""
+    if not isinstance(metadata, dict):
+        return False
+    task = metadata.get('task')
+    token = metadata.get(CREDIT_TASK_EXEMPT_KEY)
+    return (
+        bool(task)
+        and isinstance(token, str)
+        and hmac.compare_digest(token, _TASK_EXEMPT_TOKEN)
+        and str(task) not in BILLED_TASKS
+    )
+
+
+def get_model_call_price(model: Optional[ModelModel] = None, _seen: Optional[set] = None) -> Tuple[Decimal, Decimal]:
+    """Return (price per successful call, minimum balance required) for a model.
+
+    Models without saved pricing are free. A preset model always uses its base model's price.
     """
-    Returns
-    - legacy token pricing fields (all zero)
-    - price per successful call
-    - minimum credit
-    """
-    # Models without saved per-call pricing are free. Pricing must be configured
-    # explicitly for each model; token defaults are deliberately not used.
     if not model or not isinstance(model, ModelModel):
-        return (
-            Decimal(0),
-            Decimal(0),
-            Decimal(0),
-            Decimal(0),
-            Decimal(0),
-            Decimal(0),
-            Decimal(0),
-            Decimal(0),
-            Decimal(0),
-            Decimal(0),
-        )
-    # base model
-    if model.base_model_id:
+        return Decimal(0), Decimal(0)
+    seen = _seen or set()
+    seen.add(model.id)
+    if model.base_model_id and model.base_model_id not in seen:
         base_model = Models.get_model_by_id_sync(model.base_model_id)
         if base_model:
-            return get_model_price(base_model)
-    # model price
-    model_price = model.price or {}
-    return (
-        Decimal(0),
-        Decimal(0),
-        Decimal(0),
-        Decimal(0),
-        Decimal(0),
-        Decimal(0),
-        Decimal(0),
-        Decimal(0),
-        Decimal(model_price.get('call_price', 0)),
-        Decimal(model_price.get('minimum_credit', 0)),
-    )
+            return get_model_call_price(base_model, seen)
+    price = model.price or {}
+    if isinstance(price, BaseModel):
+        price = price.model_dump()
+    call_price = to_decimal(price.get('call_price'))
+    minimum_credit = to_decimal(price.get('minimum_credit'))
+    return max(call_price, Decimal(0)), max(minimum_credit, Decimal(0))
 
 
 def get_feature_price(features: Union[set, list]) -> Decimal:
-    if not features:
-        return Decimal(0)
     price = Decimal(0)
-    for feature in features:
-        match feature:
-            case 'image_generation':
-                price += (
-                    Decimal(
-                        credit_config(
-                            'credit.calculate.feature.image_gen_price',
-                            USAGE_CALCULATE_FEATURE_IMAGE_GEN_PRICE,
-                        )
-                    )
-                    / 1000
-                    / 1000
-                )
-            case 'code_interpreter':
-                price += (
-                    Decimal(
-                        credit_config(
-                            'credit.calculate.feature.code_execute_price',
-                            USAGE_CALCULATE_FEATURE_CODE_EXECUTE_PRICE,
-                        )
-                    )
-                    / 1000
-                    / 1000
-                )
-            case 'web_search':
-                price += (
-                    Decimal(
-                        credit_config(
-                            'credit.calculate.feature.web_search_price',
-                            USAGE_CALCULATE_FEATURE_WEB_SEARCH_PRICE,
-                        )
-                    )
-                    / 1000
-                    / 1000
-                )
-            case 'direct_tool_servers':
-                price += (
-                    Decimal(
-                        credit_config(
-                            'credit.calculate.feature.tool_server_price',
-                            USAGE_CALCULATE_FEATURE_TOOL_SERVER_PRICE,
-                        )
-                    )
-                    / 1000
-                    / 1000
-                )
+    for feature in features or ():
+        key = FEATURE_PRICE_KEYS.get(feature)
+        if key:
+            price += max(to_decimal(credit_config(*key)), Decimal(0)) / PER_MILLION
     return price
 
 
-def check_feature_credit_by_user_id(
-    user_id: str,
-    feature: str,
-    model_id: str | None = None,
-) -> None:
-    """Check balance before a standalone feature operation."""
-    check_credit_by_user_id(
-        user_id=user_id,
-        form_data={
-            'model': model_id or '',
-            'messages': [{'role': 'user', 'content': feature}],
-            'metadata': {'features_for_credit': {feature: True}},
-        },
-    )
+def build_custom_fees(body: dict) -> dict[str, Decimal]:
+    """Fees from the JSONPath rules in the custom price config, in credits, keyed by rule name."""
+    fees: dict[str, Decimal] = {}
+    if not isinstance(body, dict):
+        return fees
+    raw = credit_config('credit.calculate.custom_price_config', USAGE_CUSTOM_PRICE_CONFIG)
+    if not raw or raw == '[]':
+        return fees
+    try:
+        rules = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception as e:
+        log.warning('[credit] custom price config is not valid JSON: %s', e)
+        return fees
+    if not isinstance(rules, list):
+        log.warning('[credit] custom price config is not a list')
+        return fees
+
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        try:
+            path = rule.get('path')
+            cost = to_decimal(rule.get('cost'))
+            if not path or cost <= 0:
+                continue
+            matches = jsonpath_parse(path).find(body)
+            if not matches:
+                continue
+            if rule.get('exists') or any(match.value == rule.get('value') for match in matches):
+                name = str(rule.get('name') or path)
+                fees[name] = fees.get(name, Decimal(0)) + cost / PER_MILLION
+        except Exception as e:
+            log.warning('[credit] skipped custom price rule %r: %s', rule, e)
+    return fees
+
+
+def get_custom_price(body: dict) -> Decimal:
+    return sum(build_custom_fees(body).values(), Decimal(0))
+
+
+def expected_call_cost(model: Optional[ModelModel], body: dict) -> Tuple[Decimal, Decimal]:
+    """Return (cost of one successful call, minimum balance required) before the call is made.
+
+    Free calls (no model price and no custom fee) cost nothing; the minimum cost per
+    request only applies to paid calls.
+    """
+    call_price, minimum_credit = get_model_call_price(model)
+    cost = call_price + get_custom_price(body)
+    if cost <= 0:
+        return Decimal(0), minimum_credit
+    minimum_cost = max(to_decimal(credit_config('credit.calculate.minimum_cost', USAGE_CALCULATE_MINIMUM_COST)), 0)
+    return max(cost, minimum_cost), minimum_credit
+
+
+def _write_no_credit_error(form_data: dict, message: str) -> None:
+    metadata = form_data.get('metadata') if isinstance(form_data.get('metadata'), dict) else form_data
+    chat_id = metadata.get('chat_id')
+    message_id = metadata.get('message_id') or metadata.get('id')
+    if chat_id and message_id:
+        from open_webui.models.chats import Chats
+
+        Chats.upsert_message_to_chat_by_id_and_message_id(chat_id, message_id, {'error': {'content': message}})
+
+
+def check_credit_by_user_id(user_id: str, form_data: dict, is_embedding: bool = False) -> None:
+    """Refuse a call early when the balance cannot pay for it. The debit itself happens in CreditDeduct."""
+    metadata = form_data.get('metadata') if isinstance(form_data.get('metadata'), dict) else {}
+    if is_exempt_task(metadata):
+        return
+    model_id = form_data.get('model') or form_data.get('model_id') or ''
+    model = Models.get_model_by_id_sync(model_id) if model_id else None
+    cost, minimum_credit = expected_call_cost(model, form_data)
+    if cost <= 0:
+        return
+    credit = Credits.init_credit_by_user_id(user_id=user_id)
+    if credit is None or to_decimal(credit.credit) < max(minimum_credit, cost):
+        message = no_credit_message()
+        _write_no_credit_error(form_data, message)
+        raise InsufficientCreditError(message)
+
+
+def check_feature_credit_by_user_id(user_id: str, feature: str, model_id: str | None = None) -> None:
+    """Refuse a feature use (web search, image generation, code execution) the balance cannot pay for."""
+    price = get_feature_price({feature})
+    if price <= 0:
+        return
+    credit = Credits.init_credit_by_user_id(user_id=user_id)
+    if credit is None or to_decimal(credit.credit) < price:
+        raise InsufficientCreditError(no_credit_message())
+
+
+def credit_log_link(metadata) -> dict:
+    """The chat and message a charge belongs to, so a reply can list its own charges."""
+    if not isinstance(metadata, dict):
+        return {}
+    return {key: value for key in ('chat_id', 'message_id') if isinstance(value := metadata.get(key), str) and value}
 
 
 def charge_feature_by_user_id(
     user_id: str,
     feature: str,
     model_id: str | None = None,
+    metadata: dict | None = None,
 ) -> Decimal:
-    """Charge one successful standalone feature operation and log it."""
+    """Charge one feature use that already happened and log it.
+
+    The work is done by now, so a concurrent drain may take the balance below zero
+    rather than letting the use go unbilled. metadata links the charge to the chat
+    message that used the feature.
+    """
     amount = get_feature_price({feature})
     if amount <= 0:
         return Decimal(0)
@@ -170,12 +233,11 @@ def charge_feature_by_user_id(
             user_id=user_id,
             amount=-amount,
             detail=SetCreditFormDetail(
-                desc=f'updated by standalone {feature}',
+                desc=f'feature {feature}',
+                kind='feature',
                 api_params={
-                    'model': {
-                        'id': model_id or feature,
-                        'name': model_id or feature,
-                    }
+                    'model': {'id': model_id or feature, 'name': model_id or feature},
+                    **credit_log_link(metadata),
                 },
                 usage={
                     'total_price': float(amount),
@@ -184,124 +246,10 @@ def charge_feature_by_user_id(
                     'is_calculate': True,
                 },
             ),
-        )
+        ),
+        allow_negative=True,
     )
     return amount
-
-
-def get_custom_price(body: dict) -> Decimal:
-    """Calculate configured JSONPath-based fees before an upstream call."""
-    custom_config = credit_config('credit.calculate.custom_price_config', '[]')
-    if not custom_config or custom_config == '[]' or not isinstance(body, dict):
-        return Decimal(0)
-
-    try:
-        configs = json.loads(custom_config)
-    except Exception:
-        return Decimal(0)
-
-    if not isinstance(configs, list):
-        return Decimal(0)
-
-    total = 0
-    for config in configs:
-        if not isinstance(config, dict):
-            continue
-        try:
-            path = config['path']
-            cost = int(config['cost'])
-            exists_check = bool(config['exists'])
-            value = config.get('value')
-            if not path or cost <= 0:
-                continue
-
-            matches = jsonpath_parse(path).find(body)
-            if exists_check and matches:
-                total += cost
-            elif not exists_check and any(match.value == value for match in matches):
-                total += cost
-        except Exception:
-            continue
-
-    return Decimal(total) / 1000 / 1000
-
-
-def is_free_request(model_price: list, form_data: dict) -> bool:
-    is_free_model = sum(float(price) for price in model_price) <= 0
-
-    metadata = form_data.get('metadata') or {}
-    features = form_data.get('features') or metadata.get('features') or metadata.get('features_for_credit') or {}
-    is_feature_free = get_feature_price({k for k, v in features.items() if v}) <= 0
-    is_custom_fee_free = get_custom_price(form_data) <= 0
-
-    return is_free_model and is_feature_free and is_custom_fee_free
-
-
-def check_credit_by_user_id(user_id: str, form_data: dict, is_embedding: bool = False) -> None:
-    # load model
-    model_id = form_data.get('model') or form_data.get('model_id') or ''
-    model = Models.get_model_by_id_sync(model_id)
-    (
-        prompt_price,
-        completion_price,
-        prompt_long_ctx_tokens,
-        prompt_long_ctx_price,
-        completion_long_ctx_tokens,
-        completion_long_ctx_price,
-        prompt_cache_price,
-        prompt_long_ctx_cache_price,
-        request_price,
-        minimum_credit,
-    ) = get_model_price(model, is_embedding=is_embedding)
-    # check for free
-    if is_free_request(
-        model_price=[
-            prompt_price,
-            completion_price,
-            prompt_long_ctx_price,
-            completion_long_ctx_price,
-            prompt_cache_price,
-            prompt_long_ctx_cache_price,
-            request_price,
-        ],
-        form_data=form_data,
-    ):
-        return
-    # load credit
-    metadata = form_data.get('metadata') or form_data
-    credit = Credits.init_credit_by_user_id(user_id=user_id)
-    # A fixed call price is known before the upstream request. Require enough
-    # balance for that call (and any enabled feature fee) instead of checking
-    # only the optional minimum-credit threshold.
-    metadata_for_features = form_data.get('metadata') or {}
-    feature_flags = (
-        form_data.get('features')
-        or metadata_for_features.get('features_for_credit')
-        or metadata_for_features.get('features')
-        or {}
-    )
-    feature_price = get_feature_price({key for key, enabled in feature_flags.items() if enabled})
-    custom_price = get_custom_price(form_data)
-    estimated_cost = max(
-        (request_price if request_price > 0 else Decimal(0)) + feature_price + custom_price,
-        Decimal(credit_config('credit.calculate.minimum_cost', USAGE_CALCULATE_MINIMUM_COST)),
-    )
-    required_credit = max(minimum_credit, estimated_cost)
-
-    if credit is None or credit.credit < required_credit:
-        no_credit_msg = credit_config('credit.no_credit_msg', CREDIT_NO_CREDIT_MSG)
-        if isinstance(metadata, dict) and metadata:
-            chat_id = metadata.get('chat_id')
-            message_id = metadata.get('message_id') or metadata.get('id')
-            if chat_id and message_id:
-                from open_webui.models.chats import Chats
-
-                Chats.upsert_message_to_chat_by_id_and_message_id(
-                    chat_id,
-                    message_id,
-                    {'error': {'content': no_credit_msg}},
-                )
-        raise HTTPException(status_code=403, detail=no_credit_msg)
 
 
 class ImageURL(BaseModel):
@@ -309,7 +257,12 @@ class ImageURL(BaseModel):
     detail: str
 
 
+# Token estimate for a high-detail image whose size is unknown (a 1024x1024 image).
+REMOTE_IMAGE_TOKENS = 765
+
+
 def calculate_image_token(model_id: str, image: ImageURL) -> int:
+    """Estimate prompt tokens of an image. Only used when the provider returns no usage."""
     if not image or not image.url:
         return 0
 
@@ -317,9 +270,6 @@ def calculate_image_token(model_id: str, image: ImageURL) -> int:
 
     if image.detail == 'low':
         return 85
-
-    if image.detail == 'auto' or not image.detail:
-        image.detail = 'high'
 
     tile_tokens = 170
 
@@ -330,41 +280,30 @@ def calculate_image_token(model_id: str, image: ImageURL) -> int:
     if model_id.find('gemini') != -1 or model_id.find('claude') != -1:
         return 3 * base_tokens
 
+    # Never fetch remote URLs from user messages just to count tokens.
     if image.url.startswith('http'):
-        with httpx.Client(trust_env=True, timeout=60) as client:
-            response = client.get(image.url)
-        response.raise_for_status()
-        image_data = base64.b64encode(response.content).decode('utf-8')
-    else:
+        return REMOTE_IMAGE_TOKENS
+
+    try:
         if ',' in image.url:
             image_data = image.url.split(',', 1)[1]
         else:
             from open_webui.utils.files import get_image_base64_from_url
 
             image_data = get_image_base64_from_url(image.url) or image.url
+        width, height = Image.open(BytesIO(base64.b64decode(image_data.encode('utf-8')))).size
+    except Exception:
+        return REMOTE_IMAGE_TOKENS
 
-    image_data = base64.b64decode(image_data.encode('utf-8'))
-    image = Image.open(BytesIO(image_data))
-    width, height = image.size
-
-    short_side = width
-    other_side = height
-
+    short_side, other_side = (width, height) if width <= height else (height, width)
     scale = 1.0
-
-    if height < short_side:
-        short_side = height
-        other_side = width
-
     if short_side > 768:
         scale = short_side / 768
         short_side = 768
-
     other_side = math.ceil(other_side / scale)
 
-    tiles = (short_side + 511) / 512 * ((other_side + 511) / 512)
-
-    return math.ceil(tiles * tile_tokens + base_tokens)
+    tiles = math.ceil(short_side / 512) * math.ceil(other_side / 512)
+    return tiles * tile_tokens + base_tokens
 
 
 def check_amount(amount: float, amount_control: str) -> bool:

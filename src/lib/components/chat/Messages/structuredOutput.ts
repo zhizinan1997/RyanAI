@@ -425,15 +425,6 @@ export function isHiddenToolCall(item: OutputItem): boolean {
 	);
 }
 
-export function hasOutputActivity(output: OutputItem[]): boolean {
-	return output.some(
-		(item) =>
-			item &&
-			((DETAIL_OUTPUT_TYPES.has(item.type ?? '') && !isHiddenToolCall(item)) ||
-				(item.type === 'image_generation_call' && typeof item.result === 'string' && !!item.result))
-	);
-}
-
 export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDisplayItem[] {
 	const displayItems: OutputDisplayItem[] = [];
 	const currentDetailTokens: OutputDetailToken[] = [];
@@ -624,10 +615,6 @@ export function buildOutputDisplayItems(output: OutputItem[] = []): OutputDispla
 	});
 
 	return displayItems;
-}
-
-export function hasOutputText(output: OutputItem[]): boolean {
-	return output.some((item) => item?.type === 'message' && hasMessageText(item));
 }
 
 export function getOutputText(output?: OutputItem[] | null): string {

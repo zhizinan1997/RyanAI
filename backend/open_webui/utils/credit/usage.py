@@ -1,23 +1,20 @@
+import asyncio
 import json
 import logging
 import time
 from decimal import Decimal
-from typing import List, Union, Tuple
+from typing import Iterator, List, Union, Tuple
 
 import tiktoken
-from fastapi import HTTPException
 from tiktoken import Encoding
-from jsonpath_ng import parse as jsonpath_parse
 
 from open_webui.config import (
     CREDIT_NO_CHARGE_EMPTY_RESPONSE,
     USAGE_CALCULATE_MODEL_PREFIX_TO_REMOVE,
     USAGE_DEFAULT_ENCODING_MODEL,
-    USAGE_CALCULATE_MINIMUM_COST,
-    USAGE_CUSTOM_PRICE_CONFIG,
 )
 from open_webui.env import GLOBAL_LOG_LEVEL
-from open_webui.models.credits import AddCreditForm, Credits, SetCreditFormDetail
+from open_webui.models.credits import Credits, InsufficientCreditError, SetCreditFormDetail
 from open_webui.models.models import Models
 from open_webui.models.users import UserModel
 from open_webui.utils.credit.models import (
@@ -28,14 +25,36 @@ from open_webui.utils.credit.models import (
     MessageItem,
 )
 from open_webui.utils.credit.utils import (
-    get_model_price,
-    get_feature_price,
+    build_custom_fees,
     calculate_image_token,
     credit_config,
+    credit_log_link,
+    expected_call_cost,
+    is_exempt_task,
 )
 
 logger = logging.getLogger(__name__)
 logger.setLevel(GLOBAL_LOG_LEVEL)
+
+SSE_FIELD_PREFIXES = ('event:', 'id:', 'retry:')
+
+
+def _choice_output_text(choice, is_chunk: bool) -> str:
+    """Everything a choice generated: answer text, reasoning and tool calls."""
+    message = choice.delta if is_chunk else choice.message
+    if message is None:
+        return ''
+    data = message.model_dump()
+    parts = [message.content or '']
+    for key in ('reasoning_content', 'reasoning'):
+        value = data.get(key)
+        if isinstance(value, str):
+            parts.append(value)
+    for call in data.get('tool_calls') or []:
+        function = (call or {}).get('function') or {}
+        parts.append(str(function.get('name') or ''))
+        parts.append(str(function.get('arguments') or ''))
+    return ''.join(parts).removeprefix('<think>')
 
 
 class Calculator:
@@ -52,19 +71,18 @@ class Calculator:
         model_prefix_to_remove: str = '',
         default_model_for_encoding: str = 'gpt-4o',
     ) -> Encoding:
-        # remove prefix
-        model_id_ops = model_id
-        if model_prefix_to_remove:
-            model_id_ops = model_id.lstrip(model_prefix_to_remove)
-        # load from cache
+        model_id_ops = model_id.removeprefix(model_prefix_to_remove) if model_prefix_to_remove else model_id
         if model_id_ops in self._encoder:
             return self._encoder[model_id_ops]
-        # load from tiktoken
         try:
-            self._encoder[model_id_ops] = tiktoken.encoding_for_model(model_id_ops)
+            encoder = tiktoken.encoding_for_model(model_id_ops)
         except KeyError:
-            return self.get_encoder(default_model_for_encoding)
-        return self.get_encoder(model_id)
+            if model_id_ops == default_model_for_encoding:
+                encoder = tiktoken.get_encoding('o200k_base')
+            else:
+                encoder = self.get_encoder(default_model_for_encoding, default_model_for_encoding='gpt-4o')
+        self._encoder[model_id_ops] = encoder
+        return encoder
 
     def calculate_usage(
         self,
@@ -108,19 +126,9 @@ class Calculator:
                                 usage.prompt_tokens += calculate_image_token(model_id, item.image_url)
 
             # completion tokens
-            choices = response.choices
-            if choices:
-                choice = choices[0]
-                if isinstance(response, ChatCompletion):
-                    content = choice.message.content or ''
-                    usage.completion_tokens = len(
-                        # strip <think> to avoid empty token calculation
-                        encoder.encode(content.lstrip('<think>'))
-                    )
-                elif isinstance(response, ChatCompletionChunk):
-                    content = choice.delta.content or ''
-                    # strip <think> to avoid empty token calculation
-                    usage.completion_tokens = len(encoder.encode(content.lstrip('<think>')))
+            if response.choices:
+                text = _choice_output_text(response.choices[0], isinstance(response, ChatCompletionChunk))
+                usage.completion_tokens = len(encoder.encode(text))
 
             # total tokens
             usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
@@ -133,14 +141,64 @@ class Calculator:
 calculator = Calculator()
 
 
+def credit_stream_error(detail: str, ndjson: bool = False) -> str:
+    """An error frame for a stream that is refused before any output was sent."""
+    if ndjson:
+        return json.dumps({'error': detail}, ensure_ascii=False) + '\n'
+    return f'data: {json.dumps({"error": {"message": detail}}, ensure_ascii=False)}\n\ndata: [DONE]\n\n'
+
+
+def _normalize_ollama(payload: dict) -> dict:
+    """Map an Ollama native response or chunk onto the OpenAI shape this module reads."""
+    message = payload.get('message') if isinstance(payload.get('message'), dict) else {}
+    content = message.get('content')
+    if content is None and isinstance(payload.get('response'), str):
+        content = payload['response']
+    delta = {'content': content or ''}
+    if message.get('thinking') or payload.get('thinking'):
+        delta['reasoning_content'] = message.get('thinking') or payload.get('thinking')
+    if message.get('tool_calls'):
+        delta['tool_calls'] = [
+            {
+                'function': {
+                    'name': (call.get('function') or {}).get('name'),
+                    'arguments': json.dumps((call.get('function') or {}).get('arguments')),
+                }
+            }
+            for call in message['tool_calls']
+            if isinstance(call, dict)
+        ]
+    normalized = {'choices': [{'message': delta, 'delta': delta}]}
+    if 'prompt_eval_count' in payload or 'eval_count' in payload:
+        prompt_tokens = int(payload.get('prompt_eval_count') or 0)
+        completion_tokens = int(payload.get('eval_count') or 0)
+        normalized['usage'] = {
+            'prompt_tokens': prompt_tokens,
+            'completion_tokens': completion_tokens,
+            'total_tokens': prompt_tokens + completion_tokens,
+        }
+    return normalized
+
+
+def _is_ollama_payload(payload: dict) -> bool:
+    return 'choices' not in payload and (
+        'done' in payload or 'eval_count' in payload or 'prompt_eval_count' in payload or 'embeddings' in payload
+    )
+
+
 class CreditDeduct:
     """
-    Deduct Credit
+    Bill one upstream model call.
 
-    Must be used as following, so __exit__ will be called on exit
+    Must be used as a context manager so the call is settled however it ends:
 
     with CreditDeduct(xxx) as credit_deduct:
         credit_deduct.run(xxx)
+
+    Entering holds the expected price (raising InsufficientCreditError before any
+    output is passed on). Leaving keeps the hold when output was produced -
+    including when the user stops or disconnects mid-stream - and refunds it for
+    errors and, when configured, empty responses.
     """
 
     def __init__(
@@ -160,166 +218,101 @@ class CreditDeduct:
         self.user = user
         self.model_id = model_id
         self.model = Models.get_model_by_id_sync(self.model_id)
-        self.body = body
+        self.body = body if isinstance(body, dict) else {}
         self.is_stream = is_stream
+        self.is_embedding = is_embedding
         self.usage = CompletionUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
-        (
-            self._prompt_unit_price,
-            self._completion_unit_price,
-            self._prompt_long_ctx_tokens,
-            self._prompt_long_ctx_unit_price,
-            self._completion_long_ctx_tokens,
-            self._completion_long_ctx_unit_price,
-            self._prompt_cache_unit_price,
-            self._prompt_long_ctx_cache_unit_price,
-            self.call_price,
-            _,
-        ) = get_model_price(model=self.model, is_embedding=is_embedding)
-        metadata = body.get('metadata') or {}
-        if not isinstance(metadata, dict):
-            metadata = {}
-        feature_flags = {}
-        for source in (
-            body.get('features'),
-            metadata.get('features'),
-            metadata.get('features_for_credit'),
-        ):
-            if isinstance(source, dict):
-                feature_flags.update(source)
-        self.features = {k for k, v in feature_flags.items() if v}
-        self.custom_fees = self.build_custom_fees(body)
+        metadata = self.body.get('metadata')
+        self.is_exempt = is_exempt_task(metadata if isinstance(metadata, dict) else {})
+        self.custom_fees = build_custom_fees(self.body)
+        self.expected_price, _ = expected_call_cost(self.model, self.body)
+        self.call_price = self.expected_price - sum(self.custom_fees.values(), Decimal(0))
         self.is_official_usage = False
+        self.has_output = False
+        self.reserved = Decimal(0)
+        self.log_id = None
 
     def __enter__(self):
+        if self.is_exempt or self.expected_price <= 0:
+            return self
+        self.log_id = Credits.reserve_credit(
+            user_id=self.user.id,
+            amount=self.expected_price,
+            detail=self._detail(pending=True),
+        )
+        self.reserved = self.expected_price
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_val or self.is_error:
-            return
-        Credits.add_credit_by_user_id(
-            form_data=AddCreditForm(
+        if self.is_exempt:
+            return False
+        stopped = exc_type is not None and issubclass(exc_type, (GeneratorExit, asyncio.CancelledError))
+        if exc_type is not None and not stopped:
+            # The call broke on our side or upstream; the user is not billed for it.
+            self.is_error = True
+        final = self.total_price
+        try:
+            Credits.settle_credit(
                 user_id=self.user.id,
-                amount=Decimal(-self.total_price),
-                detail=SetCreditFormDetail(
-                    usage={
-                        'total_price': float(self.total_price),
-                        'prompt_unit_price': float(self.prompt_unit_price),
-                        'prompt_cache_unit_price': float(self.prompt_cache_unit_price),
-                        'completion_unit_price': float(self.completion_unit_price),
-                        'call_price': float(self.call_price),
-                        'feature_price': float(self.feature_price),
-                        'features': list(self.features),
-                        'custom_fee': float(self.custom_price),
-                        'custom_fee_detail': {k: float(v / 1000 / 1000) for k, v in self.custom_fees.items()},
-                        'is_calculate': not self.is_official_usage,
-                        'is_empty_response': self.is_empty_response,
-                        'empty_no_cost': self.empty_no_cost,
-                        **self.usage.model_dump(exclude_unset=True, exclude_none=True),
-                    },
-                    api_params={
-                        'model': (
-                            self.model.model_dump(exclude_unset=True, exclude_none=True)
-                            if self.model
-                            else {'id': self.model_id}
-                        ),
-                        'is_stream': self.is_stream,
-                    },
-                    desc=f'updated by {self.__class__.__name__}',
-                ),
+                log_id=self.log_id,
+                reserved=self.reserved,
+                final=final,
+                detail=self._detail(),
             )
-        )
+        except Exception as e:
+            logger.exception('[credit_deduct] settling failed for user %s: %s', self.user.id, e)
         logger.info(
-            '[credit_deduct] user: %s; model: %s; tokens: %d %d; cost: %s',
-            self.user.name,
+            '[credit_deduct] user: %s; model: %s; tokens: %d %d; held: %s; cost: %s%s',
+            self.user.id,
             self.model_id,
             self.usage.prompt_tokens,
             self.usage.completion_tokens,
-            self.total_price,
+            self.reserved,
+            final,
+            ' (stopped)' if stopped else '',
+        )
+        return False
+
+    def _detail(self, pending: bool = False) -> SetCreditFormDetail:
+        model = {'id': self.model.id, 'name': self.model.name} if self.model else {'id': self.model_id}
+        return SetCreditFormDetail(
+            kind='usage',
+            usage={
+                # A pending row shows the held amount until the call is settled.
+                'total_price': float(self.expected_price if pending else self.total_price),
+                'call_price': float(self.call_price),
+                'custom_fee': float(self.custom_price),
+                'custom_fee_detail': {k: float(v) for k, v in self.custom_fees.items()},
+                'is_calculate': not self.is_official_usage,
+                'is_empty_response': self.is_empty_response,
+                'empty_no_cost': self.empty_no_cost,
+                **self.usage.model_dump(exclude_unset=True, exclude_none=True),
+            },
+            api_params={'model': model, 'is_stream': self.is_stream, **credit_log_link(self.body.get('metadata'))},
+            desc=f'updated by {self.__class__.__name__}',
         )
 
     @property
     def is_empty_response(self) -> bool:
-        return self.usage.completion_tokens <= 0
+        return self.usage.completion_tokens <= 0 and not self.has_output
 
     @property
-    def prompt_unit_price(self) -> Decimal:
-        if self.usage.prompt_tokens >= self._prompt_long_ctx_tokens > 0 and self._prompt_long_ctx_unit_price > 0:
-            return self._prompt_long_ctx_unit_price
-        return self._prompt_unit_price
-
-    @property
-    def prompt_cache_unit_price(self) -> Decimal:
-        if self.usage.prompt_tokens >= self._prompt_long_ctx_tokens > 0 and self._prompt_long_ctx_cache_unit_price > 0:
-            return self._prompt_long_ctx_cache_unit_price
-        return self._prompt_cache_unit_price
-
-    @property
-    def completion_unit_price(self) -> Decimal:
-        if (
-            self.usage.completion_tokens >= self._completion_long_ctx_tokens > 0
-            and self._completion_long_ctx_unit_price > 0
-        ):
-            return self._completion_long_ctx_unit_price
-        return self._completion_unit_price
-
-    @property
-    def prompt_price(self) -> Decimal:
-        if self.is_error or (self.is_empty_response and self.empty_no_cost):
-            return Decimal(0)
-        cache_tokens = 0
-        # load from prompt_tokens_details or input_tokens_details
-        if self.usage.prompt_tokens_details is not None and self.usage.prompt_tokens_details.cached_tokens:
-            cache_tokens = self.usage.prompt_tokens_details.cached_tokens or 0
-        elif self.usage.input_tokens_details is not None and self.usage.input_tokens_details.cached_tokens:
-            cache_tokens = self.usage.input_tokens_details.cached_tokens or 0
-        # check cache price
-        if cache_tokens > 0 and self.prompt_cache_unit_price > 0:
-            return (
-                (
-                    self.prompt_cache_unit_price * cache_tokens
-                    + self.prompt_unit_price * (self.usage.prompt_tokens - cache_tokens)
-                )
-                / 1000
-                / 1000
-            )
-        return self.prompt_unit_price * self.usage.prompt_tokens / 1000 / 1000
-
-    @property
-    def completion_price(self) -> Decimal:
-        if self.is_error or (self.is_empty_response and self.empty_no_cost):
-            return Decimal(0)
-        return self.completion_unit_price * self.usage.completion_tokens / 1000 / 1000
+    def is_free(self) -> bool:
+        return self.is_error or (self.is_empty_response and self.empty_no_cost)
 
     @property
     def request_price(self) -> Decimal:
-        if self.is_error or (self.is_empty_response and self.empty_no_cost):
-            return Decimal(0)
-        return self.call_price
-
-    @property
-    def feature_price(self) -> Decimal:
-        if self.is_error or (self.is_empty_response and self.empty_no_cost):
-            return Decimal(0)
-        return get_feature_price(self.features)
+        return Decimal(0) if self.is_free else self.call_price
 
     @property
     def custom_price(self) -> Decimal:
-        if self.is_error or (self.is_empty_response and self.empty_no_cost):
-            return Decimal(0)
-        return Decimal(sum(v for _, v in self.custom_fees.items())) / 1000 / 1000
+        return Decimal(0) if self.is_free else sum(self.custom_fees.values(), Decimal(0))
 
     @property
     def total_price(self) -> Decimal:
-        if self.is_error or (self.is_empty_response and self.empty_no_cost):
+        if self.is_exempt or self.is_free:
             return Decimal(0)
-        if self.call_price > 0:
-            total_price = self.request_price + self.feature_price + self.custom_price
-        else:
-            total_price = self.prompt_price + self.completion_price + self.feature_price + self.custom_price
-        return max(
-            total_price,
-            Decimal(credit_config('credit.calculate.minimum_cost', USAGE_CALCULATE_MINIMUM_COST)),
-        )
+        return self.expected_price
 
     def add_usage_to_resp(self, response: dict) -> dict:
         if not isinstance(response, dict):
@@ -332,17 +325,18 @@ class CreditDeduct:
         return {
             'total_cost': float(self.total_price),
             'cost_detail': {
-                'prompt_price': float(self.prompt_price),
-                'completion_price': float(self.completion_price),
+                'prompt_price': 0.0,
+                'completion_price': 0.0,
                 'request_price': float(self.request_price),
-                'feature_price': float(self.feature_price),
-                'features': list(self.features),
+                'feature_price': 0.0,
+                'features': [],
                 'custom_fee': float(self.custom_price),
-                'custom_fee_detail': {k: float(v / 1000 / 1000) for k, v in self.custom_fees.items()},
+                'custom_fee_detail': {k: float(v) for k, v in self.custom_fees.items()},
                 'is_calculate': not self.is_official_usage,
                 'is_error': self.is_error,
                 'is_empty_response': self.is_empty_response,
                 'empty_no_cost': self.empty_no_cost,
+                'is_exempt': self.is_exempt,
             },
             **self.usage.model_dump(exclude_unset=True, exclude_none=True),
         }
@@ -360,109 +354,66 @@ class CreditDeduct:
             }
         )
 
-    def build_custom_fees(self, body: dict) -> dict:
-        # init
-        custom_fees = {}
-        # Check if body is a dictionary
-        if not isinstance(body, dict):
-            return custom_fees
-        # Check config not empty
-        custom_config_str = credit_config('credit.calculate.custom_price_config', USAGE_CUSTOM_PRICE_CONFIG)
-        if not custom_config_str or custom_config_str == '[]':
-            return custom_fees
-        # Parse the custom config string
-        try:
-            # load as json
-            custom_configs = json.loads(custom_config_str)
-            if not isinstance(custom_configs, list):
-                logger.warning('[credit_deduct] custom price config is not a list')
-                return custom_fees
-            # parse config from body
-            for config in custom_configs:
-                if not isinstance(config, dict):
-                    logger.warning('[credit_deduct] custom price config has no dict value')
-                    continue
-                # load config
-                path = config['path']
-                name = config['name']
-                value = config['value']
-                exists_check = config['exists']
-                cost = config['cost']
-                if not path or cost <= 0:
-                    continue
-                # Apply jsonpath to the request body
-                try:
-                    jsonpath_expr = jsonpath_parse(path)
-                    matches = jsonpath_expr.find(self.body)
-                    if not matches:
-                        continue
-                    # check exists
-                    if exists_check:
-                        custom_fees[name] = cost
-                        continue
-                    for match in matches:
-                        if match.value == value:
-                            custom_fees[name] = cost
-                            break
-                except Exception as e:
-                    logger.warning(
-                        '[credit_deduct] Error parse custom price config %s: %s',
-                        path,
-                        e,
-                    )
-        except Exception as e:
-            logger.warning('[credit_deduct] Error parse custom price: %s', e)
-        return custom_fees
-
     def run(self, response: Union[dict, bytes, str]) -> None:
         try:
-            self._run(response)
+            for payload in self._payloads(response):
+                self._run(payload)
         except Exception as e:
             logger.warning('[credit_deduct_failed] unknown error %s', e)
 
-    def _run(self, response: Union[dict, bytes, str]) -> None:
-        if not isinstance(response, (dict, bytes, str)):
+    def _payloads(self, response: Union[dict, bytes, str]) -> Iterator[dict]:
+        """Split a raw chunk into JSON payloads, skipping SSE comments and control fields."""
+        if isinstance(response, dict):
+            yield response
+            return
+        if isinstance(response, bytes):
+            text = response.decode('utf-8', errors='replace')
+        elif isinstance(response, str):
+            text = response
+        else:
             logger.warning('[credit_deduct] response is type of %s', type(response))
             return
+        try:
+            whole = json.loads(text)
+        except json.JSONDecodeError:
+            whole = None
+        if isinstance(whole, dict):
+            yield whole
+            return
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith(':') or line.startswith(SSE_FIELD_PREFIXES):
+                continue
+            if line.startswith('data:'):
+                line = line[len('data:') :].strip()
+            if not line or line.startswith('[DONE]'):
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                payload = None
+            if isinstance(payload, dict):
+                yield payload
+            else:
+                # Plain text from a pipe function is answer text.
+                key = 'delta' if self.is_stream else 'message'
+                yield {'choices': [{key: {'content': line}}]}
 
-        # prompt messages
-        messages = self.body.get('messages', [])
-        if not messages:
-            raise HTTPException(status_code=400, detail='prompt messages is empty')
-
-        # stream
-        if self.is_stream:
-            _response = self.clean_response(
-                response=response,
-                default_response={
-                    'choices': [{'delta': {'content': self.to_str(response)}}],
-                },
-            )
-            if not _response:
-                return
-            # validate
-            response = ChatCompletionChunk.model_validate(_response)
-
-        # non-stream
-        else:
-            _response = self.clean_response(
-                response=response,
-                default_response={
-                    'choices': [{'message': {'content': self.to_str(response)}}],
-                },
-            )
-            if not _response:
-                return
-            # validate
-            response = ChatCompletion.model_validate(_response)
-
+    def _run(self, payload: dict) -> None:
         # check for error
-        if _response.get('error'):
+        if payload.get('error'):
             self.is_error = True
             return
 
-        # record is
-        self.remote_id = getattr(response, 'id', '')
+        if _is_ollama_payload(payload):
+            payload = _normalize_ollama(payload)
+
+        response = (ChatCompletionChunk if self.is_stream else ChatCompletion).model_validate(payload)
+        self.remote_id = getattr(response, 'id', '') or self.remote_id
+        if response.choices and _choice_output_text(response.choices[0], self.is_stream):
+            self.has_output = True
+
+        messages = self.body.get('messages') or []
 
         # calculate
         is_official_usage, usage = calculator.calculate_usage(
@@ -496,28 +447,5 @@ class CreditDeduct:
             return
         self.usage = usage
 
-    def clean_response(self, response: Union[dict, bytes, str], default_response: dict) -> dict:
-        # dict
-        if isinstance(response, dict):
-            return response
-        # str or bytes
-        if isinstance(response, bytes):
-            _response = response.decode('utf-8')
-        else:
-            _response = response
-        # remove prefix
-        _response = _response.strip().lstrip('data: ')
-        if _response.startswith('[DONE]') or not _response:
-            return {}
-        try:
-            _response = json.loads(_response)
-        except json.decoder.JSONDecodeError:
-            _response = default_response
-        return _response
 
-    def to_str(self, data: any) -> str:
-        if isinstance(data, str):
-            return data.strip()
-        if isinstance(data, bytes):
-            return data.decode('utf-8').strip()
-        return str(data)
+__all__ = ['CreditDeduct', 'Calculator', 'calculator', 'credit_stream_error', 'InsufficientCreditError']

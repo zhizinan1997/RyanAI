@@ -2782,7 +2782,7 @@ async def process_web_search(request: Request, form_data: SearchForm, user=Depen
                 'loaded_count': len(docs),
             }
             if charge_credit:
-                charge_feature_by_user_id(user.id, 'web_search')
+                charge_feature_by_user_id(user.id, 'web_search', metadata=getattr(request.state, 'metadata', None))
             return result
         else:
             if not any(doc.page_content.strip() for doc in docs):
@@ -2820,7 +2820,7 @@ async def process_web_search(request: Request, form_data: SearchForm, user=Depen
                 'loaded_count': len(docs),
             }
             if charge_credit:
-                charge_feature_by_user_id(user.id, 'web_search')
+                charge_feature_by_user_id(user.id, 'web_search', metadata=getattr(request.state, 'metadata', None))
             return result
     except HTTPException:
         raise

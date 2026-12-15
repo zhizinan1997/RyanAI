@@ -49,6 +49,7 @@ export const getCheckinAdminConfig = (token: string) =>
 		CHECKIN_TIMEZONE: string;
 		ENABLE_DAILY_CREDIT_RESET: boolean;
 		DAILY_RESET_CREDIT: string;
+		DAILY_RESET_MODE: 'topup' | 'set';
 	}>(token, '/admin/config');
 
 export const setCheckinAdminConfig = (token: string, config: object) =>

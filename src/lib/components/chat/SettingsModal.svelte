@@ -154,6 +154,7 @@
 		audio: $i18n.t('Preferences'),
 		data_controls: $i18n.t('Data'),
 		usage: $i18n.t('Data'),
+		credit: $i18n.t('Data'),
 		archived_chats: $i18n.t('Data'),
 		account: $i18n.t('Profile'),
 		about: $i18n.t('Profile')

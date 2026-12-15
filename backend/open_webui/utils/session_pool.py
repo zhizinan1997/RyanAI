@@ -96,6 +96,16 @@ async def close_session():
         _session = None
 
 
+def error_status(response) -> int:
+    """Status for an error raised while handling an upstream response.
+
+    The upstream may have answered 200 before our own handling failed; that must
+    not be reported to the client as a success.
+    """
+    status = getattr(response, 'status', None) if response is not None else None
+    return status if isinstance(status, int) and status >= 400 else 500
+
+
 async def cleanup_response(
     response: Optional[aiohttp.ClientResponse],
     session: Optional[aiohttp.ClientSession] = None,
@@ -151,19 +161,26 @@ async def stream_wrapper(*args, content_handler=None, is_embedding=False, passth
         else:
             stream = content_handler(response.content) if content_handler else stream_chunks_handler(response.content)
         if user is not None and model_id is not None and form_data is not None:
-            from open_webui.utils.credit.usage import CreditDeduct
+            from open_webui.utils.credit.usage import CreditDeduct, InsufficientCreditError, credit_stream_error
 
-            with CreditDeduct(
-                user=user,
-                model_id=model_id,
-                body=form_data,
-                is_stream=True,
-                is_embedding=is_embedding,
-            ) as credit_deduct:
-                async for chunk in stream:
-                    credit_deduct.run(response=chunk)
-                    yield chunk
-                yield credit_deduct.usage_message
+            ndjson = 'ndjson' in (response.headers.get('Content-Type', '') if response is not None else '')
+            try:
+                with CreditDeduct(
+                    user=user,
+                    model_id=model_id,
+                    body=form_data,
+                    is_stream=True,
+                    is_embedding=is_embedding,
+                ) as credit_deduct:
+                    async for chunk in stream:
+                        credit_deduct.run(response=chunk)
+                        yield chunk
+                    if not ndjson:
+                        # An SSE usage frame would corrupt an NDJSON (Ollama) stream.
+                        yield credit_deduct.usage_message
+            except InsufficientCreditError as e:
+                # Raised on entry, before any output was passed on.
+                yield credit_stream_error(e.detail, ndjson=ndjson)
         else:
             async for chunk in stream:
                 yield chunk

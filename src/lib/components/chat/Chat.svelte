@@ -4331,35 +4331,10 @@
 
 	// Chat functions
 
-	let pulsingMessageId: string | null = null;
-	let sendPulseTimer: ReturnType<typeof setTimeout> | undefined;
-	// The homepage and transcript mount different composer instances.
-	$: sendPulseId =
-		pulsingMessageId &&
-		(Object.hasOwn(history.messages, pulsingMessageId) ||
-			messageQueue.some((item) => item.id === pulsingMessageId))
-			? pulsingMessageId
-			: null;
-	onDestroy(() => clearTimeout(sendPulseTimer));
-
-	const showSendPulse = (messageId: string) => {
-		clearTimeout(sendPulseTimer);
-		pulsingMessageId = messageId;
-		sendPulseTimer = setTimeout(() => {
-			pulsingMessageId = null;
-		}, 800);
-	};
-
 	const submitPrompt = async (
 		inputContent: string,
 		inputFiles: any[],
-		{
-			bridgeRequest = null,
-			animateSend = false
-		}: {
-			bridgeRequest?: { userMessageId: string; modelId: string } | null;
-			animateSend?: boolean;
-		} = {}
+		bridgeRequest: { userMessageId: string; modelId: string } | null = null
 	) => {
 		if (selectedModels.includes('')) throw new Error($i18n.t('Model not selected'));
 		if ($selectedFolder && !$chatId && !bridgeRequest) {
@@ -4422,8 +4397,6 @@
 		// A queued message waits in the queue list; the running reply stays the end of the transcript.
 		if (!queued) history.currentId = userMessageId;
 		else history = history;
-
-		if (animateSend) showSendPulse(userMessageId);
 
 		// focus on chat input (skip during voice call to avoid triggering mobile keyboard)
 		if (!$voiceCall) {
@@ -4965,12 +4938,10 @@
 			(files.length > 0 && files.some((file) => ['uploading', 'error'].includes(file.status)))
 		) {
 			if (bridgeRequest) return { status: 'deferred' };
-			const id = uuidv4();
 			chatRequestQueues.update((q) => ({
 				...q,
-				[$chatId]: [...(q[$chatId] ?? []), { id, prompt: userPrompt, files }]
+				[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files }]
 			}));
-			showSendPulse(id);
 			messageInput?.setText('');
 			prompt = '';
 			files = [];
@@ -4991,12 +4962,10 @@
 			if ($settings?.enableMessageQueue ?? true) {
 				// Enqueue the request
 				const _files = structuredClone(files);
-				const id = uuidv4();
 				chatRequestQueues.update((q) => ({
 					...q,
-					[$chatId]: [...(q[$chatId] ?? []), { id, prompt: userPrompt, files: _files }]
+					[$chatId]: [...(q[$chatId] ?? []), { id: uuidv4(), prompt: userPrompt, files: _files }]
 				}));
-				showSendPulse(id);
 				// Clear input
 				messageInput?.setText('');
 				prompt = '';
@@ -5017,7 +4986,7 @@
 		messageInput?.setText('');
 
 		return (
-			(await submitPrompt(userPrompt, _files, { bridgeRequest, animateSend: !bridgeRequest })) ?? {
+			(await submitPrompt(userPrompt, _files, bridgeRequest)) ?? {
 				status: 'rejected'
 			}
 		);
@@ -6613,7 +6582,6 @@
 									class=" pb-2 {dragged ? 'z-0' : 'z-10'}"
 								>
 									<MessageInput
-										{sendPulseId}
 										{selectedMachineId}
 										machineSelectionEnabled={!machineFixed}
 										disabled={!canUseMachine}
@@ -6752,7 +6720,6 @@
 								{/if}
 								<div id={embedded ? messageInputDropzoneId : undefined} class="pb-2 z-10">
 									<MessageInput
-										{sendPulseId}
 										{selectedMachineId}
 										machineSelectionEnabled={!machineFixed}
 										disabled={!canUseMachine}
@@ -6842,7 +6809,6 @@
 									: 'items-center'}"
 							>
 								<Placeholder
-									{sendPulseId}
 									onNewFolderChat={() => tabs?.openFeatureTab('chat')}
 									bind:folderTabActions
 									{selectedMachineId}

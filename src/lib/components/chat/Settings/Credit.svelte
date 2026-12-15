@@ -5,53 +5,40 @@
 	import { toast } from 'svelte-sonner';
 	import { getSessionUser } from '$lib/apis/auths';
 	import Spinner from '$lib/components/common/Spinner.svelte';
+	import {
+		creditLogAmount,
+		describeCreditLog,
+		formatCredit,
+		formatCreditAmount,
+		type CreditLog
+	} from '$lib/utils/credit';
 
 	const i18n = getContext('i18n');
 
-	type Model = {
-		id: string;
-		name: string;
-	};
-	type APIParams = {
-		model: Model;
-	};
-	type Usage = {
-		total_price: number;
-		prompt_unit_price: number;
-		completion_unit_price: number;
-		call_price: number;
-		request_unit_price?: number;
-		completion_tokens: number;
-		prompt_tokens: number;
-	};
-	type LogDetail = {
-		desc: string;
-		api_params: APIParams;
-		usage: Usage;
-	};
-	type Log = {
-		id: string;
-		credit: string;
-		detail: LogDetail;
-		created_at: number;
-	};
+	// Must match PAGE_ITEM_COUNT in backend/open_webui/routers/credit.py.
+	const PAGE_SIZE = 30;
+
 	let page = 1;
 	let hasMore = true;
-	let logs: Array<Log> = [];
+	let loading = false;
+	let loadError = false;
+	let logs: Array<CreditLog> = [];
+
 	const loadLogs = async (append: boolean) => {
+		loading = true;
 		const data = await listCreditLog(localStorage.token, page).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
-		if (!data) return;
-		if (data.length === 0) {
+		loading = false;
+		if (!data) {
+			loadError = true;
 			hasMore = false;
+			return;
 		}
-		if (append) {
-			logs = [...logs, ...data];
-		} else {
-			logs = data;
-		}
+		loadError = false;
+		hasMore = data.length >= PAGE_SIZE;
+		logs = append ? [...logs, ...data] : data;
 	};
 	const nextLogs = async () => {
 		page++;
@@ -61,25 +48,6 @@
 	let credit = 0;
 	const formatDate = (t: number): string => {
 		return new Date(t * 1000).toLocaleString();
-	};
-
-	const formatDesc = (log: Log): string => {
-		const usage = log?.detail?.usage ?? {};
-		if (usage && Object.keys(usage).length > 0) {
-			if (usage.total_price !== undefined && usage.total_price !== null) {
-				return `-${Math.round(usage.total_price * 1e6) / 1e6}`;
-			}
-			if (usage.call_price) {
-				return `-${usage.call_price}`;
-			}
-			if (usage.request_unit_price) {
-				return `-${usage.request_unit_price / 1e6}`;
-			}
-			if (usage.prompt_unit_price || usage.completion_unit_price) {
-				return `-${Math.round(usage.prompt_tokens * usage.prompt_unit_price + usage.completion_tokens * usage.completion_unit_price) / 1e6}`;
-			}
-		}
-		return log?.detail?.desc;
 	};
 
 	const doInit = async () => {
@@ -104,7 +72,7 @@
 <div class="flex flex-col h-full text-sm">
 	<div class="mb-1 text-base font-medium">{$i18n.t('Credit')}</div>
 	<div class="flex items-center">
-		<div>{credit}</div>
+		<div class="tabular-nums">{formatCredit(credit)}</div>
 		<button class="ml-1" on:click={doInit} aria-label={$i18n.t('Refresh')}>
 			<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" width="16" height="16">
 				<path
@@ -123,10 +91,12 @@
 			<div
 				class="overflow-y-scroll max-h-[14rem] flex flex-col scrollbar-hidden relative whitespace-nowrap overflow-x-auto max-w-full rounded-sm"
 			>
-				{#if logs.length === 0 && hasMore}
+				{#if logs.length === 0 && loading}
 					<div class="my-10">
 						<Spinner className="size-5" />
 					</div>
+				{:else if logs.length === 0 && loadError}
+					<div>{$i18n.t('Failed to load credit log')}</div>
 				{:else if logs.length > 0}
 					<table
 						class="w-full text-sm text-left text-gray-500 dark:text-gray-400 table-fixed max-w-full rounded-sm"
@@ -135,31 +105,47 @@
 							class="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-850 dark:text-gray-400 -translate-y-0.5"
 						>
 							<tr>
-								<th scope="col" class="px-3 py-1.5 select-none w-3">
+								<th scope="col" class="px-3 py-1.5 select-none w-44">
 									{$i18n.t('Date')}
 								</th>
-								<th scope="col" class="px-3 py-1.5 select-none w-3">
-									{$i18n.t('Credit')}
+								<th scope="col" class="px-3 py-1.5 select-none w-20">
+									{$i18n.t('Balance Change')}
 								</th>
-								<th scope="col" class="px-3 py-1.5 select-none w-3">
+								<th scope="col" class="px-3 py-1.5 select-none w-20">
+									{$i18n.t('Balance')}
+								</th>
+								<th scope="col" class="px-3 py-1.5 select-none">
 									{$i18n.t('Model')}
 								</th>
-								<th scope="col" class="px-3 py-1.5 select-none w-3">
+								<th scope="col" class="px-3 py-1.5 select-none">
 									{$i18n.t('Description')}
 								</th>
 							</tr>
 						</thead>
 						<tbody>
-							{#each logs as log}
+							{#each logs as log (log.id)}
 								<tr class="bg-white dark:bg-gray-900 dark:border-gray-850 text-xs group">
 									<td class="px-3 py-1.5 text-left font-medium text-gray-900 dark:text-white w-fit">
 										<div class="line-clamp-1">
 											{formatDate(log.created_at)}
 										</div>
 									</td>
-									<td class="px-3 py-1.5 text-left font-medium text-gray-900 dark:text-white w-fit">
+									<td
+										class="px-3 py-1.5 text-left font-medium tabular-nums w-fit {(creditLogAmount(
+											log
+										) ?? 0) > 0
+											? 'text-emerald-600 dark:text-emerald-400'
+											: 'text-gray-900 dark:text-white'}"
+									>
 										<div class="line-clamp-1">
-											{parseFloat(log.credit).toFixed(6)}
+											{formatCreditAmount(creditLogAmount(log))}
+										</div>
+									</td>
+									<td
+										class="px-3 py-1.5 text-left font-medium tabular-nums text-gray-900 dark:text-white w-fit"
+									>
+										<div class="line-clamp-1">
+											{formatCredit(log.credit)}
 										</div>
 									</td>
 									<td class="px-3 py-1.5 text-left font-medium text-gray-900 dark:text-white w-fit">
@@ -171,7 +157,7 @@
 									</td>
 									<td class="px-3 py-1.5 text-left font-medium text-gray-900 dark:text-white w-fit">
 										<div class="line-clamp-1">
-											{formatDesc(log)}
+											{describeCreditLog(log, (key) => $i18n.t(key))}
 										</div>
 									</td>
 								</tr>
@@ -182,6 +168,7 @@
 						<button
 							class="text-xs mt-2"
 							type="button"
+							disabled={loading}
 							on:click={() => {
 								nextLogs();
 							}}

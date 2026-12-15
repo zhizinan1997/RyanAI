@@ -581,7 +581,8 @@ type UserUpdateForm = {
 	email: string;
 	name: string;
 	password: string;
-	credit: number;
+	// Omit to leave the balance as it is.
+	credit?: number | string;
 };
 
 export const updateUserById = async (token: string, userId: string, user: UserUpdateForm) => {

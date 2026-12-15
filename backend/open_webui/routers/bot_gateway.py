@@ -52,7 +52,7 @@ from open_webui.models.bot_gateway import (
 from open_webui.models.chats import ChatForm, Chats
 from open_webui.models.config import Config
 from open_webui.models.files import Files
-from open_webui.models.credits import Credits
+from open_webui.models.credits import Credits, format_credit
 from open_webui.models.users import UserModel, Users
 from open_webui.utils.auth import create_token, get_admin_user, get_verified_user
 from open_webui.utils.bot_gateway_crypto import (
@@ -2114,7 +2114,7 @@ async def _handle_command(  # noqa: C901
         return '已开始新的 Ryan AI 会话。当前模型设置保持不变。'
     if command == 'points':
         credit = await asyncio.to_thread(Credits.init_credit_by_user_id, user.id)
-        return f'当前积分：{credit.credit}'
+        return f'当前积分：{format_credit(credit.credit)}'
     if command == 'models':
         models = await _accessible_models(request, user)
         available = '\n'.join(f'{index}. {_model_display_name(item)}' for index, item in enumerate(models, start=1))
