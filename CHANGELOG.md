@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0.1] - 2026-12-15
+
+### Added
+
+- 同步合并上游 Open WebUI `v0.14.0`：新增团队协作（Teams）、文件夹任务看板（Tasks / My Tasks）、可编程自动化（Python 动作与 Webhook 触发）、程序化工具调用与工具沙箱、Open WebUI MCP Server（`/api/v1/mcp`）、日历 CalDAV 双向同步与 iCal 订阅、对话内创建模型、上下文窗口明细、可折叠中间步骤、段落级引用高亮、年度用量总结，以及多项前后端性能优化与安全修复。
+- 新增数据库合并迁移（`9e4d1c7f3b28`），将 RyanAI 积分表迁移与上游 `v0.14.0` 迁移合并为单一迁移头。
+
+### Changed
+
+- 适配上游统一设置面板（`/settings/admin/...`）：将原管理员用户页下的「积分统计」「积分流水」「每日签到」以及「积分配置」「开屏通知」「机器人绑定」「个人积分」完整接入新设置导航与路由，并保留旧 `/admin/users/*` 地址的自动跳转。
+- 适配上游 `EMBEDDING_ENGINE` / `EMBEDDING_MODEL`、`System Model` 配置项以及统一图片生成/编辑入口的积分校验与扣费逻辑。
+
+### Fixed
+
+- 修复第三方许可证扫描脚本在读取 `echarts/licenses` 目录时触发 `EISDIR` 导致构建失败的问题。
+- 修复流式推理空项在合并后触发空指针异常的问题。
+
 ## [0.14.0] - 2026-12-07
 
 ### Added
