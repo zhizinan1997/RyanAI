@@ -69,40 +69,61 @@
 		console.info(updateAvailable);
 	};
 
+	const hasText = (notification: Notification) =>
+		(notification.title ?? '').trim() !== '' || (notification.content ?? '').trim() !== '';
+
+	const notificationPayload = (notification: Notification) => ({
+		type: notification.type || 'info',
+		title: notification.title ?? '',
+		content: notification.content ?? '',
+		active: notification.active ?? true,
+		dismissible: notification.dismissible ?? true
+	});
+
+	const validateNotifications = () => {
+		// A new row that was never filled in is simply discarded.
+		notifications = notifications.filter(
+			(notification) => !notification.id.startsWith('local-') || hasText(notification)
+		);
+		if (notifications.some((notification) => !hasText(notification))) {
+			throw new Error($i18n.t('Notification title and content cannot both be empty'));
+		}
+	};
+
 	const updateNotifications = async () => {
 		for (const id of [...deletedNotificationIds]) {
-			await deleteNotification(localStorage.token, id);
+			try {
+				await deleteNotification(localStorage.token, id);
+			} catch (error) {
+				if (error !== 'Notification not found') throw error;
+			}
 			deletedNotificationIds = deletedNotificationIds.filter((deletedId) => deletedId !== id);
 		}
 
-		for (const notification of notifications) {
-			if (
-				notification.id.startsWith('local-') &&
-				(notification.title ?? '').trim() === '' &&
-				(notification.content ?? '').trim() === ''
-			) {
-				continue;
-			}
+		const saved = new Map<string, string>(
+			(savedConfig?.SITE_NOTIFICATIONS?.notifications ?? []).map((notification: Notification) => [
+				notification.id,
+				JSON.stringify(notificationPayload(notification))
+			])
+		);
 
-			const payload = {
-				type: notification.type || 'info',
-				title: notification.title ?? '',
-				content: notification.content ?? '',
-				active: notification.active ?? true,
-				dismissible: notification.dismissible ?? true,
-				published_at: notification.published_at ?? null
-			};
-
+		// Oldest first, so new rows get their timestamps in the order they are listed.
+		for (const notification of [...notifications].reverse()) {
+			const payload = notificationPayload(notification);
 			if (notification.id.startsWith('local-')) {
-				await createNotification(localStorage.token, payload);
-			} else {
+				const created = await createNotification(localStorage.token, payload);
+				// Swap in the stored copy right away so a later failure cannot create it twice.
+				notifications = notifications.map((item) => (item.id === notification.id ? created : item));
+			} else if (saved.get(notification.id) !== JSON.stringify(payload)) {
 				await updateNotification(localStorage.token, notification.id, payload);
 			}
 		}
 
-		const refreshed = await getNotifications(localStorage.token, 1, 100, true);
-		notifications = refreshed.items;
-		const activeNotifications = await getNotifications(localStorage.token, 1, 100, false);
+		const [allNotifications, activeNotifications] = await Promise.all([
+			getNotifications(localStorage.token, 1, 100, true),
+			getNotifications(localStorage.token, 1, 100, false)
+		]);
+		notifications = allNotifications.items;
 		_notifications.set(activeNotifications.items);
 	};
 
@@ -110,6 +131,8 @@
 		if (saving) return;
 		saving = true;
 		try {
+			// Check before anything is written, so a bad row never leaves half the page saved.
+			validateNotifications();
 			const res = await updateAdminConfig(localStorage.token, adminConfig);
 			if (!res) throw new Error($i18n.t('Failed to update settings'));
 			if (res.sessions_revoked) {
@@ -118,6 +141,7 @@
 				return;
 			}
 			await updateNotifications();
+			await tick();
 			savedConfig = structuredClone(settings);
 			await config.set(await getBackendConfig());
 			saveHandler();
@@ -315,38 +339,42 @@
 			<AdminSettingSection title={$i18n.t('Notifications')}>
 				<div>
 					<div class="mb-1 flex min-h-7 w-full items-center justify-between gap-2">
-						<div class="min-w-0 text-xs text-base-600 dark:text-base-400">
+						<div class="min-w-0 text-xs text-base-800 dark:text-base-200">
 							{$i18n.t('Notifications')}
 						</div>
 						<button
-							class="flex size-6 items-center justify-center text-base-400 dark:text-base-600"
+							class="flex size-6 items-center justify-end text-base-400 transition-colors hover:text-base-700 dark:text-base-600 dark:hover:text-base-300"
 							type="button"
 							aria-label={$i18n.t('Add Notification')}
 							on:click={() => {
-								if (
-									notifications.length === 0 ||
-									(notifications[notifications.length - 1]?.title ?? '').trim() !== '' ||
-									(notifications[notifications.length - 1]?.content ?? '').trim() !== ''
-								) {
-									notifications = [
-										...notifications,
-										{
-											id: `local-${uuidv4()}`,
-											type: 'info',
-											title: '',
-											content: '',
-											active: true,
-											dismissible: true,
-											created_at: Math.floor(Date.now() / 1000),
-											updated_at: Math.floor(Date.now() / 1000),
-											published_at: Math.floor(Date.now() / 1000)
-										}
-									];
+								if (notifications[0]?.id.startsWith('local-') && !hasText(notifications[0])) {
+									return;
 								}
+								const now = Math.floor(Date.now() / 1000);
+								// The list is newest first, the same order the saved list comes back in.
+								notifications = [
+									{
+										id: `local-${uuidv4()}`,
+										type: 'info',
+										title: '',
+										content: '',
+										active: true,
+										dismissible: true,
+										created_at: now,
+										updated_at: now,
+										published_at: null
+									},
+									...notifications
+								];
 							}}
 						>
-							<Plus />
+							<Plus className="size-3.5" />
 						</button>
+					</div>
+					<div class="mb-2 text-[0.6875rem] text-base-500 dark:text-base-400">
+						{$i18n.t(
+							'Shown in the notification center at the top right of the chat page, newest first.'
+						)}
 					</div>
 
 					<NotificationsEditor bind:notifications bind:deletedNotificationIds />

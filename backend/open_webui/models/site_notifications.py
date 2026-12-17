@@ -39,7 +39,7 @@ class NotificationModel(BaseModel):
 class NotificationForm(BaseModel):
     type: str = 'info'
     title: Optional[str] = None
-    content: str
+    content: str = ''
     active: bool = True
     dismissible: bool = True
     published_at: Optional[int] = None
@@ -52,6 +52,27 @@ class NotificationUpdateForm(BaseModel):
     active: Optional[bool] = None
     dismissible: Optional[bool] = None
     published_at: Optional[int] = None
+
+
+NOTIFICATION_TYPES = ('info', 'success', 'warning', 'error')
+
+
+def normalize_notification_type(value: Optional[str]) -> str:
+    value = (value or '').strip().lower()
+    return value if value in NOTIFICATION_TYPES else 'info'
+
+
+def has_notification_text(title: Optional[str], content: Optional[str]) -> bool:
+    return bool((title or '').strip() or (content or '').strip())
+
+
+def notification_sort_order():
+    # Newest first: published notifications by when they went out, drafts by when they were
+    # created. Editing or unpublishing a notification never moves it around the list.
+    return (
+        desc(func.coalesce(SiteNotification.published_at, SiteNotification.created_at)),
+        desc(SiteNotification.created_at),
+    )
 
 
 class NotificationListResponse(BaseModel):
@@ -113,15 +134,7 @@ class NotificationTable:
                 count_stmt = count_stmt.where(SiteNotification.active == True)
 
             total = (await db.execute(count_stmt)).scalar() or 0
-            stmt = (
-                base_stmt.order_by(
-                    desc(SiteNotification.active),
-                    desc(func.coalesce(SiteNotification.published_at, SiteNotification.updated_at)),
-                    desc(SiteNotification.updated_at),
-                )
-                .offset((page - 1) * limit)
-                .limit(limit)
-            )
+            stmt = base_stmt.order_by(*notification_sort_order()).offset((page - 1) * limit).limit(limit)
             result = await db.execute(stmt)
             items = [NotificationModel.model_validate(item) for item in result.scalars().all()]
             return NotificationListResponse(items=items, total=total, page=page, limit=limit)
@@ -129,9 +142,7 @@ class NotificationTable:
     async def get_active_notifications(self, db: Optional[AsyncSession] = None) -> list[NotificationModel]:
         async with get_async_db_context(db) as db:
             result = await db.execute(
-                select(SiteNotification)
-                .where(SiteNotification.active == True)
-                .order_by(desc(func.coalesce(SiteNotification.published_at, SiteNotification.updated_at)))
+                select(SiteNotification).where(SiteNotification.active == True).order_by(*notification_sort_order())
             )
             return [NotificationModel.model_validate(item) for item in result.scalars().all()]
 
@@ -139,17 +150,21 @@ class NotificationTable:
         self, form_data: NotificationForm, db: Optional[AsyncSession] = None
     ) -> NotificationModel:
         async with get_async_db_context(db) as db:
+            if not has_notification_text(form_data.title, form_data.content):
+                raise ValueError('Notification title or content is required')
+
             now = int(time.time())
             notification = SiteNotification(
                 id=str(uuid.uuid4()),
-                type=form_data.type or 'info',
+                type=normalize_notification_type(form_data.type),
                 title=form_data.title or '',
-                content=form_data.content,
+                content=form_data.content or '',
                 active=form_data.active,
                 dismissible=form_data.dismissible,
                 created_at=now,
                 updated_at=now,
-                published_at=form_data.published_at or (now if form_data.active else None),
+                # A draft has no publish time until it is actually published.
+                published_at=(form_data.published_at or now) if form_data.active else None,
             )
             db.add(notification)
             await db.commit()
@@ -166,13 +181,26 @@ class NotificationTable:
                 return None
 
             update_data = form_data.model_dump(exclude_unset=True)
-            was_active = notification.active
+            # The publish time is managed here: an explicit null must not wipe it.
+            if update_data.get('published_at') is None:
+                update_data.pop('published_at', None)
+            for key in ('title', 'content'):
+                if key in update_data and update_data[key] is None:
+                    update_data[key] = ''
+            if 'type' in update_data:
+                update_data['type'] = normalize_notification_type(update_data['type'])
+
+            title = update_data.get('title', notification.title)
+            content = update_data.get('content', notification.content)
+            if not has_notification_text(title, content):
+                raise ValueError('Notification title or content is required')
+
             for key, value in update_data.items():
                 setattr(notification, key, value)
 
             now = int(time.time())
             notification.updated_at = now
-            if update_data.get('active') is True and not was_active and notification.published_at is None:
+            if notification.active and notification.published_at is None:
                 notification.published_at = now
 
             await db.commit()

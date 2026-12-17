@@ -1187,7 +1187,10 @@ async def create_notification(
     form_data: NotificationForm,
     user=Depends(get_admin_user),
 ):
-    notification = await Notifications.insert_new_notification(form_data)
+    try:
+        notification = await Notifications.insert_new_notification(form_data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     await publish_event(
         request,
         EVENTS.CONFIG_NOTIFICATIONS_UPDATED,
@@ -1206,7 +1209,10 @@ async def update_notification(
     form_data: NotificationUpdateForm,
     user=Depends(get_admin_user),
 ):
-    notification = await Notifications.update_notification_by_id(id, form_data)
+    try:
+        notification = await Notifications.update_notification_by_id(id, form_data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if notification is None:
         raise HTTPException(status_code=404, detail='Notification not found')
 
