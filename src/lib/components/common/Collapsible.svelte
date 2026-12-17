@@ -17,7 +17,6 @@
 
 	import ChevronUp from '../icons/ChevronUp.svelte';
 	import ChevronDown from '../icons/ChevronDown.svelte';
-	import Spinner from './Spinner.svelte';
 
 	export let open = false;
 
@@ -70,12 +69,6 @@
 			on:click={toggleOpen}
 		>
 			<div class="w-full flex items-center justify-between gap-2" class:shimmer={active}>
-				{#if active}
-					<div class="motion-reduce:[&_svg]:animate-none!" class:shrink-0={showReasoningPreview}>
-						<Spinner className="size-4" />
-					</div>
-				{/if}
-
 				<div class:min-w-0={showReasoningPreview}>
 					{#if attributes?.type === 'reasoning'}
 						{#if showReasoningPreview}

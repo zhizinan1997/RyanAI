@@ -9,7 +9,7 @@ import os
 import secrets
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from threading import Lock
 from time import monotonic
 from typing import Union
@@ -45,7 +45,6 @@ from open_webui.utils.smtp import send_email
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.misc import parse_duration
 from pydantic import ValidationError
-from pytz import UTC
 from redis.asyncio import Redis
 from redis.exceptions import RedisClusterException, RedisError
 from sqlalchemy.exc import SQLAlchemyError
@@ -302,11 +301,8 @@ async def get_token_user(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail='Authentication is temporarily unavailable.',
         ) from None
-    if auth is None or not auth.active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Invalid authentication request.',
-        )
+    if auth is None or user is None or user.archived_at:
+        return None
 
     if decoded.get('session_stamp') != auth.session_stamp:
         return None
@@ -486,7 +482,7 @@ async def get_current_user(
     tunnel = getattr(request.state, 'tunnel', None)
     if tunnel:
         auth, user, _ = await Auths.get_auth_user_session(tunnel['user_id'])
-        if not auth or not auth.active or user is None:
+        if not auth or user is None or user.archived_at:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=ERROR_MESSAGES.INVALID_TOKEN)
         # A machine reaches what its user's API key could, within the same endpoint limits admins set for keys.
         check_api_key_endpoint(
@@ -616,7 +612,7 @@ async def get_current_user_by_api_key(request, api_key: str):
     # Each function call manages its own short-lived session internally
     user = await Users.get_user_by_api_key(api_key)
 
-    if user is None:
+    if user is None or user.archived_at:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=ERROR_MESSAGES.INVALID_TOKEN,
@@ -664,8 +660,13 @@ async def get_current_user_by_api_key(request, api_key: str):
 VERIFIED_USER_ROLES = {'user', 'admin'}
 
 
+def is_verified_user(user: UserModel | None) -> bool:
+    """Whether a user may act: not archived, and a user or admin rather than pending."""
+    return user is not None and not user.archived_at and user.role in VERIFIED_USER_ROLES
+
+
 def get_verified_user(user=Depends(get_current_user)):
-    if user.role not in VERIFIED_USER_ROLES:
+    if not is_verified_user(user):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
@@ -680,7 +681,7 @@ async def get_verified_user_by_token(token: str, redis=None):
         return None
 
     user = await get_token_user(decoded, redis)
-    if user is None or user.role not in VERIFIED_USER_ROLES:
+    if not is_verified_user(user):
         return None
 
     return user
@@ -691,7 +692,7 @@ async def get_verified_user_by_id(user_id: str | None):
         return None
 
     user = await Users.get_user_by_id(user_id)
-    if user is None or user.role not in VERIFIED_USER_ROLES:
+    if not is_verified_user(user):
         return None
 
     return user
@@ -712,7 +713,7 @@ async def get_optional_verified_user_from_request(request: Request):
     try:
         if token.startswith('sk-'):
             user = await get_current_user_by_api_key(request, token)
-            return user if user.role in VERIFIED_USER_ROLES else None
+            return user if is_verified_user(user) else None
 
         return await get_verified_user_by_token(token, getattr(request.app.state, 'redis', None))
     except HTTPException:
@@ -735,6 +736,7 @@ async def create_admin_user(email: str, password: str, name: str = 'Admin'):
     Returns the created user or None if creation failed.
     """
 
+    email = email.strip()
     if not email or not password:
         return None
 
@@ -777,6 +779,8 @@ async def create_signin_response(
     """Gate every human login before issuing an application credential."""
     from open_webui.utils.mfa import get_auth, get_mfa_config, is_mfa_required, start_mfa_login
 
+    if user.archived_at:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED)
     auth = auth or await get_auth(user.id)
     current = await get_auth(user.id)
     if current.session_stamp != auth.session_stamp or current.password != auth.password:

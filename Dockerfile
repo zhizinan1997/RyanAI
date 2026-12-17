@@ -154,10 +154,10 @@ RUN if [ "$USE_SLIM" = "true" ] && { [ "$USE_CUDA" = "true" ] || [ "$USE_OLLAMA"
 RUN sed -i 's|http://deb.debian.org/debian-security|https://mirrors.aliyun.com/debian-security|g; s|http://deb.debian.org/debian|https://mirrors.aliyun.com/debian|g' /etc/apt/sources.list.d/debian.sources
 RUN apt-get -o Acquire::Retries=5 update && \
     apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-    curl jq ca-certificates \
+    curl jq ca-certificates zstd \
     && if [ "$USE_SLIM" != "true" ]; then \
     apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-    git build-essential pandoc gcc netcat-openbsd libmariadb-dev python3-dev ffmpeg libsm6 libxext6 zstd; \
+    git build-essential pandoc gcc netcat-openbsd libmariadb-dev python3-dev ffmpeg libsm6 libxext6; \
     fi && rm -rf /var/lib/apt/lists/*
 
 # install python dependencies
@@ -167,6 +167,8 @@ COPY --chown=$UID:$GID ./backend/requirements*.lock ./
 ENV UV_LINK_MODE=copy \
     PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
     UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+
+ENV UV_COMPILE_BYTECODE=1
 
 # Keep non-CUDA images on CPU wheels; default PyPI can pull multi-GB CUDA runtime deps on amd64.
 RUN set -e; \
@@ -211,6 +213,8 @@ COPY --chown=$UID:$GID --from=build /app/package.json /app/package.json
 
 # copy backend files with the ownership and static permissions prepared above
 COPY --from=build /app/backend .
+
+RUN python -m compileall -q -x site-packages /usr/local/lib/python3.* open_webui
 
 EXPOSE 8080
 
