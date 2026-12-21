@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken, setBrowserSession } from '$lib/stores/session';
 	import DOMPurify from 'dompurify';
 	import { marked } from 'marked';
 
@@ -28,7 +29,6 @@
 			console.error(err);
 			return null;
 		});
-		localStorage.removeItem('token');
 		location.href = getLogoutRedirectUrl(res?.redirect_url);
 	};
 
@@ -50,8 +50,9 @@
 		verifying = true;
 		try {
 			const sessionUser = await verifySignupEmail($user.email, code);
-			if (sessionUser?.token) {
-				localStorage.token = sessionUser.token;
+			// The server sets the browser session cookie; no token comes back to store.
+			if (sessionUser) {
+				if (sessionUser.expires_at) setBrowserSession(sessionUser.expires_at);
 				await user.set(sessionUser);
 				toast.success($i18n.t('Your account has been activated.'));
 				location.href = '/';
@@ -69,7 +70,7 @@
 		if (!$user?.email || resending) return;
 		resending = true;
 		try {
-			await resendSignupVerification(localStorage.token);
+			await resendSignupVerification(getAccessToken());
 			toast.success($i18n.t('A new verification code has been sent.'));
 		} catch (error) {
 			const message =
@@ -81,7 +82,7 @@
 	};
 
 	onMount(async () => {
-		adminDetails = await getAdminDetails(localStorage.token).catch((err) => {
+		adminDetails = await getAdminDetails(getAccessToken()).catch((err) => {
 			console.error(err);
 			return null;
 		});

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { toast } from 'svelte-sonner';
 	import { getContext, onMount, tick } from 'svelte';
 	import { getBackendConfig } from '$lib/apis';
@@ -56,7 +57,7 @@
 		if (!adminConfig) return;
 		saving = true;
 		try {
-			await updateAdminConfig(localStorage.token, adminConfig);
+			await updateAdminConfig(getAccessToken(), adminConfig);
 			savedConfig = structuredClone(settings);
 			saveHandler();
 		} catch (error) {
@@ -106,7 +107,7 @@
 		isUploadingMedia = true;
 
 		try {
-			const res = await uploadSplashNoticeMedia(localStorage.token, file);
+			const res = await uploadSplashNoticeMedia(getAccessToken(), file);
 			adminConfig = {
 				...adminConfig,
 				SPLASH_NOTICE_MEDIA_URL: res.url
@@ -142,7 +143,7 @@
 		if (isRemovingMedia) return;
 		isRemovingMedia = true;
 		try {
-			await deleteSplashNoticeMedia(localStorage.token);
+			await deleteSplashNoticeMedia(getAccessToken());
 			adminConfig = {
 				...adminConfig,
 				SPLASH_NOTICE_MEDIA_URL: ''
@@ -159,7 +160,7 @@
 
 	onMount(async () => {
 		try {
-			adminConfig = await getAdminConfig(localStorage.token);
+			adminConfig = await getAdminConfig(getAccessToken());
 			await tick();
 			savedConfig = structuredClone(settings);
 		} catch (error) {

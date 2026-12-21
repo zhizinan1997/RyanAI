@@ -20,7 +20,7 @@ describe('bot gateway UI refresh behavior', () => {
 		);
 		const success = unbind.indexOf("toast.success($i18n.t('{{bot}} bot unbound and disconnected.'");
 		const refresh = unbind.indexOf(
-			'connections = await getBotGatewayUserConnections(localStorage.token)',
+			'connections = await getBotGatewayUserConnections(getAccessToken())',
 			localRemoval + 1
 		);
 

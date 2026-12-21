@@ -47,6 +47,7 @@ from starsessions.stores.redis import RedisStore
 
 from open_webui.utils.machines import machine_id_of, normalize_machine_id
 from open_webui.config import (
+    BROWSER_SESSION_IDLE_SECONDS,
     BYPASS_ADMIN_ACCESS_CONTROL,
     CACHE_DIR,
     CORS_ALLOW_ORIGIN,
@@ -91,6 +92,7 @@ from open_webui.env import (
     DEPLOYMENT_ID,
     ENABLE_AUDIT_ANONYMOUS_REQUESTS,
     ENABLE_AUDIT_GET_REQUESTS,
+    ENABLE_BEARER_SESSIONS,
     ENABLE_COMPRESSION_MIDDLEWARE,
     ENABLE_CUSTOM_MODEL_FALLBACK,
     ENABLE_EASTER_EGGS,
@@ -241,7 +243,7 @@ from open_webui.runs import (
     stop_run,
 )
 from open_webui.utils import logger
-from open_webui.utils.access_control import has_permission
+from open_webui.utils.access_control import get_model_info, has_permission
 from open_webui.utils.access_control.folders import has_folder_write_access
 from open_webui.utils.actions import chat_action as chat_action_handler
 from open_webui.utils.ai_error_notifications import report_ai_response_failure
@@ -370,12 +372,15 @@ class SPAStaticFiles(StaticFiles):
         self, full_path: str, stat_result: os.stat_result, scope: dict, status_code: int = 200
     ) -> Response:
         response = super().file_response(full_path, stat_result, scope, status_code)
+        normalized_path = str(full_path).replace(os.sep, '/')
         if full_path.endswith('.html'):
             # Stale cached HTML references chunks from an older build
             response.headers['Cache-Control'] = 'no-cache'
-        elif '/_app/immutable/' in str(full_path).replace(os.sep, '/'):
+        elif '/_app/immutable/' in normalized_path:
             # Content-hashed build output never changes under the same name
             response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+        elif '/assets/fonts/' in normalized_path:
+            response.headers['Cache-Control'] = 'public, max-age=604800'
         return response
 
 
@@ -550,7 +555,7 @@ async def lifespan(app: FastAPI):
             log.info('Initializing tool servers...')
             try:
                 await set_tool_servers(mock_request)
-                log.info('Initialized %s tool server(s)', len(app.state.TOOL_SERVERS))
+                log.info('Initialized %s tool server(s)', len(app.state.TOOL_SERVERS or []))
             except Exception as e:
                 log.warning(f'Failed to initialize tool servers at startup: {e}')
 
@@ -671,7 +676,7 @@ app.state.OPENAI_MODELS = OPENAI_MODELS
 
 # Tool servers
 
-app.state.TOOL_SERVERS = []
+app.state.TOOL_SERVERS = None
 
 # Machines
 
@@ -787,7 +792,7 @@ app.add_middleware(AppHTTPMiddleware)
 app.add_middleware(
     BrowserCORSMiddleware,
     allow_origins=CORS_ALLOW_ORIGIN,
-    allow_credentials=True,
+    allow_credentials=CORS_ALLOW_ORIGIN != ['*'],
     allow_methods=['*'],
     allow_headers=['*'],
 )
@@ -1178,7 +1183,7 @@ async def chat_completion(
 
         model = agent_model or tether_model or request.app.state.MODELS[model_id]
         if tether_model is None:
-            model_info = await Models.get_model_by_id(model_id)
+            model_info = await get_model_info(request, model_id)
             missing_base_model = bool(
                 model_info and model_info.base_model_id and model_info.base_model_id not in request.app.state.MODELS
             )
@@ -1265,6 +1270,14 @@ async def chat_completion(
         if any(str(assistant_message.get('model_id', '')).startswith('agent:') for assistant_message in message_ids):
             if agent_model is None or len(message_ids) != 1 or message_ids[0]['model_id'] != model_id:
                 raise HTTPException(400, 'Use one agent at a time in a conversation')
+
+        # Fail before the chat and its placeholders are written.
+        if not BYPASS_MODEL_ACCESS_CONTROL and (user.role != 'admin' or not BYPASS_ADMIN_ACCESS_CONTROL):
+            target_model_ids = {assistant_message['model_id'] for assistant_message in message_ids} - {model_id}
+            for target_model_id in target_model_ids:
+                if target_model := request.app.state.MODELS.get(target_model_id):
+                    await check_model_access(user, target_model)
+
         chat_id = form_data.pop('chat_id', None) or ''
         chat_variables = form_data.pop('chat_variables', None)
         existing_chat = await Chats.get_chat_metadata_by_id(chat_id) if is_saved_chat_id(chat_id) else None
@@ -1702,7 +1715,7 @@ async def chat_completion(
                 target_params = model_params
                 capabilities = model_capabilities
                 if form_data['model'] != model_id:
-                    target = await Models.get_model_by_id(form_data['model'])
+                    target = await get_model_info(request, form_data['model'])
                     target_params = target.params.model_dump() if target and target.params else {}
 
                 controls = target_params.get('model_controls', {})
@@ -2207,7 +2220,7 @@ async def generate_messages(
         log.warning('Unable to count Anthropic input tokens for model %s', requested_model, exc_info=True)
 
     model_id = requested_model
-    model_info = await Models.get_model_by_id(model_id)
+    model_info = await get_model_info(request, model_id)
     if model_info and model_info.base_model_id:
         model_id = model_info.base_model_id
 
@@ -2449,7 +2462,7 @@ async def get_app_config(request: Request):
                 detail='Invalid token',
             )
         if data is not None and 'id' in data:
-            user = await get_token_user(data, request.app.state.redis)
+            user = await get_token_user(data, via_cookie=not auth_header)
 
     group_defaults = None
     if user is not None and user.role in ('admin', 'user'):
@@ -2570,7 +2583,8 @@ async def get_app_config(request: Request):
         },
         'features': {
             'slim': USE_SLIM,
-            'auth_sessions': True,
+            'auth_sessions': ENABLE_BEARER_SESSIONS,
+            'browser_session_idle_timeout': BROWSER_SESSION_IDLE_SECONDS,
             'tether': ENABLE_WEBSOCKET_SUPPORT
             and (UVICORN_WORKERS == 1 or bool(REDIS_URL))
             and (await can_use_tether(user) if user else config.get('tether.enable')),
@@ -3169,6 +3183,11 @@ async def oauth_client_callback(
     )
 
 
+@app.get('/oauth/{provider}/reauth')
+async def oauth_reauthenticate(provider: str, request: Request):
+    return await oauth_manager.handle_login(request, provider, reauthenticate=True)
+
+
 @app.get('/oauth/{provider}/login')
 async def oauth_login(provider: str, request: Request):
     return await oauth_manager.handle_login(request, provider)
@@ -3370,6 +3389,11 @@ mimetypes.add_type('text/javascript', '.mjs')
 mimetypes.add_type('application/wasm', '.wasm')
 # Python before 3.13 only knows .webp from /etc/mime.types, which the Docker image does not ship
 mimetypes.add_type('image/webp', '.webp')
+
+mimetypes.add_type('font/ttf', '.ttf')
+mimetypes.add_type('font/otf', '.otf')
+mimetypes.add_type('font/woff', '.woff')
+mimetypes.add_type('font/woff2', '.woff2')
 
 # Serve build-time static assets (CSS, JS, images, favicon, etc.)
 app.mount('/static', StaticFiles(directory=STATIC_DIR), name='static')

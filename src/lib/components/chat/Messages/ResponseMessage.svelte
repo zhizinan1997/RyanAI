@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import EditPencilIcon from '$lib/components/layout/Sidebar/icons/EditPencil.svelte';
 	import CopyIcon from '$lib/components/layout/Sidebar/icons/Copy.svelte';
 	import TrashIcon from '$lib/components/layout/Sidebar/icons/Trash.svelte';
@@ -150,7 +151,7 @@
 	export let selectedModels = [];
 
 	let messageSource = history.messages[messageId];
-	let message: MessageType = structuredClone(messageSource);
+	let message: MessageType = { ...messageSource };
 	$: isAgent =
 		message.model?.startsWith('agent:') || selectedModels.some((id) => id.startsWith('agent:'));
 	// Agents regenerate on a fork of their own conversation; continuing or copying a reply has no turn to fork.
@@ -162,16 +163,16 @@
 			// Responses streams update output even when legacy content is unchanged.
 			if (source !== messageSource) {
 				messageSource = source;
-				message = structuredClone(source);
+				message = { ...source };
 			} else if (
 				message.content !== source.content ||
 				message.done !== source.done ||
-				message.output?.length !== source.output?.length
+				message.output !== source.output
 			) {
-				message = structuredClone(source);
+				message = { ...source };
 			} else if (!equal(message, source)) {
 				// Slow path: full comparison for infrequent changes (sources, annotations, status, etc.)
-				message = structuredClone(source);
+				message = { ...source };
 			}
 		}
 	}
@@ -425,7 +426,7 @@
 					if (signal.aborted) return;
 					if (!speaking) break;
 
-					const res = await synthesizeOpenAISpeech(localStorage.token, voiceId, sentence).catch(
+					const res = await synthesizeOpenAISpeech(getAccessToken(), voiceId, sentence).catch(
 						(error) => {
 							console.error(error);
 							toast.error(`${error}`);
@@ -554,7 +555,7 @@
 			}
 		};
 
-		const chat = await getChatById(localStorage.token, chatId).catch((error) => {
+		const chat = await getChatById(getAccessToken(), chatId).catch((error) => {
 			toast.error(`${error}`);
 		});
 		if (!chat) {
@@ -605,18 +606,16 @@
 
 		let feedback = null;
 		if (message?.feedbackId) {
-			feedback = await updateFeedbackById(
-				localStorage.token,
-				message.feedbackId,
-				feedbackItem
-			).catch((error) => {
-				console.error(error);
-				return null;
-			});
+			feedback = await updateFeedbackById(getAccessToken(), message.feedbackId, feedbackItem).catch(
+				(error) => {
+					console.error(error);
+					return null;
+				}
+			);
 		}
 
 		if (!feedback) {
-			feedback = await createNewFeedback(localStorage.token, feedbackItem).catch((error) => {
+			feedback = await createNewFeedback(getAccessToken(), feedbackItem).catch((error) => {
 				toast.error(`${error}`);
 			});
 
@@ -636,7 +635,7 @@
 			if (!updatedMessage.annotation?.tags && (message?.content ?? '') !== '') {
 				// attempt to generate tags
 				const tags = await generateTags(
-					localStorage.token,
+					getAccessToken(),
 					message?.selectedModelId ?? message.model,
 					messages,
 					chatId
@@ -654,13 +653,11 @@
 					feedbackItem.data = { ...feedbackItem.data, ...taggedMessage.annotation };
 
 					saveMessage(message.id, taggedMessage);
-					await updateFeedbackById(
-						localStorage.token,
-						taggedMessage.feedbackId,
-						feedbackItem
-					).catch((error) => {
-						toast.error(`${error}`);
-					});
+					await updateFeedbackById(getAccessToken(), taggedMessage.feedbackId, feedbackItem).catch(
+						(error) => {
+							toast.error(`${error}`);
+						}
+					);
 				}
 			}
 		}
@@ -777,9 +774,11 @@
 />
 
 {#key message.id}
+	{@const id = message.id}
+	{@const role = message.role}
 	<div
-		class=" flex w-full message-{message.id}"
-		id="message-{message.id}"
+		class=" flex w-full message-{id}"
+		id="message-{id}"
 		dir={$settings?.chatDirection === 'auto' ? undefined : $settings?.chatDirection}
 		style="scroll-margin-top: 3rem;"
 	>
@@ -830,7 +829,7 @@
 			{/if}
 
 			<div>
-				<div class="chat-{message.role} w-full min-w-full">
+				<div class="chat-{role} w-full min-w-full">
 					<div>
 						{#if model?.info?.meta?.capabilities?.status_updates ?? true}
 							<StatusHistory statusHistory={statusEntries} />

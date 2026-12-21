@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount } from 'svelte';
 	import { getCreditStats } from '$lib/apis/credit';
 	import { toast } from 'svelte-sonner';
@@ -68,7 +69,7 @@
 	}
 
 	const doQuery = async () => {
-		const data = await getCreditStats(localStorage.token, {
+		const data = await getCreditStats(getAccessToken(), {
 			start_time: Math.round(startTime.getTime() / 1000),
 			end_time: Math.round(endTime.getTime() / 1000),
 			query: query

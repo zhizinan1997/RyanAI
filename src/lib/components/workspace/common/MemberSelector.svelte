@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import ProfileImage from '$lib/components/chat/Messages/ProfileImage.svelte';
 	import { toast } from 'svelte-sonner';
 	import { getContext, onMount, onDestroy } from 'svelte';
@@ -109,7 +110,7 @@
 		const { signal } = searchController;
 		try {
 			const res = await searchUsers(
-				localStorage.token,
+				getAccessToken(),
 				query,
 				orderBy,
 				direction,
@@ -159,10 +160,10 @@
 	onMount(async () => {
 		teams =
 			includeTeams && $config?.features?.enable_teams
-				? await getTeams(localStorage.token).catch(() => [])
+				? await getTeams(getAccessToken()).catch(() => [])
 				: [];
 		groups = includeGroups
-			? await getGroups(localStorage.token, true).catch((error) => {
+			? await getGroups(getAccessToken(), true).catch((error) => {
 					console.error(error);
 					return [];
 				})
@@ -170,7 +171,7 @@
 
 		if (userIds.length > 0) {
 			userIds.forEach(async (id) => {
-				const res = await getUserInfoById(localStorage.token, id).catch((error) => {
+				const res = await getUserInfoById(getAccessToken(), id).catch((error) => {
 					console.error(error);
 					return null;
 				});
@@ -372,13 +373,18 @@
 									>
 										<button
 											type="button"
-											class="px-3 py-1.5 font-normal text-base-900 dark:text-base-0 flex-1"
+											class="px-3 py-1.5 font-normal text-base-900 dark:text-base-0 flex-1 min-w-0"
 											on:click={() => toggleGroup(group)}
 										>
 											<div class="flex items-center gap-2">
-												<Tooltip content={group.name} placement="top-start">
-													<div class="font-normal truncate flex items-center gap-1">
-														{group.name} <span class="text-base-500">{group.member_count}</span>
+												<Tooltip
+													content={group.name}
+													placement="top-start"
+													className="flex min-w-0"
+												>
+													<div class="font-normal flex min-w-0 items-center gap-1">
+														<span class="truncate">{group.name}</span>
+														<span class="shrink-0 text-base-500">{group.member_count}</span>
 													</div>
 												</Tooltip>
 											</div>

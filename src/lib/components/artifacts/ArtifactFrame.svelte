@@ -1,4 +1,7 @@
 <script context="module" lang="ts">
+	const SANDBOX = 'allow-scripts allow-forms allow-modals';
+	const OPEN_SANDBOX = `${SANDBOX} allow-downloads allow-popups`;
+
 	// The same artifact may show in several places at once, all on one connection. Only the last to close leaves.
 	const frames = new Map<string, number>();
 
@@ -18,6 +21,7 @@
 </script>
 
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import type i18nType from '$lib/i18n';
 	import { getContext, onDestroy, onMount } from 'svelte';
 	import { v4 as uuidv4 } from 'uuid';
@@ -70,6 +74,8 @@
 	});
 	$: hasWidgetPage = !!artifact.data.files?.some((file) => file.path === 'widget.html');
 
+	const sandboxOf = (view: ArtifactView) => (view.closed ? SANDBOX : OPEN_SANDBOX);
+
 	// The page has no origin of its own and runs inside this wrapper. A page's policy can't stop it from
 	// navigating itself, which would carry what it read to another site; the frame around it can.
 	const wrap = (view: ArtifactView) => {
@@ -81,9 +87,9 @@
 			view.closed ? `<meta http-equiv="Content-Security-Policy" content="${escape(csp)}">` : ''
 		}<style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0}</style><iframe title="${escape(
 			artifact.title
-		)}" src="${escape(`${base}${page}?${new URLSearchParams(getContextOfPage())}`)}" sandbox="${
-			view.sandbox
-		}" referrerpolicy="no-referrer" allow="fullscreen"></iframe>`;
+		)}" src="${escape(
+			`${base}${page}?${new URLSearchParams(getContextOfPage())}`
+		)}" sandbox="${sandboxOf(view)}" referrerpolicy="no-referrer" allow="fullscreen"></iframe>`;
 	};
 
 	let opening = 0;
@@ -91,7 +97,7 @@
 		const current = ++opening;
 		error = '';
 		try {
-			const next = await viewArtifact(localStorage.token, artifact.id, id ?? undefined);
+			const next = await viewArtifact(getAccessToken(), artifact.id, id ?? undefined);
 			if (closed || current !== opening) return;
 			approving = null;
 			picturing = null;
@@ -148,9 +154,7 @@
 					[artifact.id]: tools.map((tool) => tool.name)
 				};
 				settings.set({ ...$settings, artifactTools });
-				await updateUserSettings(localStorage.token, { ui: { artifactTools } }).catch(
-					console.error
-				);
+				await updateUserSettings(getAccessToken(), { ui: { artifactTools } }).catch(console.error);
 			}
 			return accepted;
 		})());
@@ -182,7 +186,7 @@
 			throw new Error('Tool call cancelled');
 		// Everyone who can open the artifact sees its picture, so it must never show what a tool gave this person.
 		called = true;
-		return (await callArtifactTool(localStorage.token, artifact.id, name, args)).result;
+		return (await callArtifactTool(getAccessToken(), artifact.id, name, args)).result;
 	};
 
 	// Saving: in the order the page asked, so the last value it set is the one that stays.
@@ -191,7 +195,7 @@
 	const set = (key: string, value: unknown) => {
 		const saved = saving.then(async () => {
 			if (versionId) throw new Error('An earlier version cannot save.');
-			await updateArtifactState(localStorage.token, artifact.id, { [key]: value }, clientId);
+			await updateArtifactState(getAccessToken(), artifact.id, { [key]: value }, clientId);
 			applyChanges({ [key]: value });
 		});
 		saving = saved.catch(() => {});
@@ -206,7 +210,7 @@
 
 	const refreshState = async () => {
 		try {
-			state = await getArtifactState(localStorage.token, artifact.id);
+			state = await getArtifactState(getAccessToken(), artifact.id);
 			port?.postMessage({ type: 'state', state });
 		} catch (e) {
 			console.error(e);
@@ -232,9 +236,7 @@
 		const version = picturing;
 		picturing = null;
 		if (!version || called || !(image instanceof Blob)) return;
-		await updateArtifactPreview(localStorage.token, artifact.id, version, image).catch(
-			console.error
-		);
+		await updateArtifactPreview(getAccessToken(), artifact.id, version, image).catch(console.error);
 	};
 
 	const onPageMessage = async ({ data }: MessageEvent, from: MessagePort) => {
@@ -343,7 +345,7 @@
 					? 'h-full w-full'
 					: 'h-[200%] w-[200%] origin-top-left scale-50 rounded-[2rem] bg-base-0 rtl:origin-top-right'}"
 			style={widget ? 'color-scheme: light' : ''}
-			sandbox={view.sandbox}
+			sandbox={sandboxOf(view)}
 			srcdoc={wrap(view)}
 			referrerpolicy="no-referrer"
 			allow="fullscreen"

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { v4 as uuidv4 } from 'uuid';
 
 	import fileSaver from 'file-saver';
@@ -183,7 +184,7 @@
 				: {})
 		};
 
-		const res = await registerOAuthClient(localStorage.token, formData, 'mcp').catch((err) => {
+		const res = await registerOAuthClient(getAccessToken(), formData, 'mcp').catch((err) => {
 			// Some servers advertise registration but only accept their partners (Dropbox, Figma).
 			if (auth_type === 'oauth_2.1') {
 				auth_type = 'oauth_2.1_static';
@@ -244,7 +245,7 @@
 			}
 		}
 
-		const res = await verifyToolServerConnection(localStorage.token, {
+		const res = await verifyToolServerConnection(getAccessToken(), {
 			url,
 			path,
 			type,
@@ -430,7 +431,7 @@
 		if (profileImageUrl.startsWith('data:')) {
 			const blob = await (await fetch(profileImageUrl)).blob();
 			const uploaded = await uploadFile(
-				localStorage.token,
+				getAccessToken(),
 				new File([blob], `profile.${blob.type.split('/')[1].split('+')[0]}`, { type: blob.type }),
 				null,
 				false,
@@ -585,7 +586,7 @@
 			</h1>
 
 			<div class="flex items-center gap-3">
-				<div class="flex gap-1.5 text-xs justify-end">
+				<div class="flex gap-1.5 text-xs justify-end whitespace-nowrap">
 					<button
 						class=" hover:underline"
 						type="button"
@@ -601,6 +602,7 @@
 					</button>
 				</div>
 				<AccessButton
+					className="max-sm:[&>span]:sr-only"
 					on:click={() => {
 						showAccessControlModal = true;
 					}}

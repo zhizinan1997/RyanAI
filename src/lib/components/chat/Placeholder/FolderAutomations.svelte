@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import type { AppLayoutContext } from '$lib/types';
@@ -46,7 +47,7 @@
 	async function toggle(automation: FolderAutomation) {
 		busy = automation.id;
 		try {
-			await toggleAutomationById(localStorage.token, automation.id);
+			await toggleAutomationById(getAccessToken(), automation.id);
 			await onReload();
 		} catch (error: any) {
 			toast.error(error?.detail ?? String(error));
@@ -118,7 +119,7 @@
 				>
 				<span class="flex-1"></span>
 				<!-- The owner's avatar beside the last run, as on the automations page. -->
-				<div class="flex w-28 shrink-0 items-center justify-end gap-2">
+				<div class="flex shrink-0 items-center justify-end gap-2 @sm:w-28">
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 					<div class="hidden shrink-0 @sm:flex" on:click|stopPropagation>
 						<ChatParticipants owner={{ id: automation.user_id, name: automation.user_name }} />

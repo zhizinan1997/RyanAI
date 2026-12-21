@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import ProfileImage from '$lib/components/chat/Messages/ProfileImage.svelte';
 	import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
 	import { WEBUI_NAME, config, user as _user, showSidebar } from '$lib/stores';
@@ -68,7 +69,7 @@
 	const getUserList = async () => {
 		try {
 			const res = await getChannelMembersById(
-				localStorage.token,
+				getAccessToken(),
 				channel.id,
 				query,
 				orderBy,
@@ -277,7 +278,7 @@
 						{/each}
 						{#each users as user, userIdx (user.id)}
 							<div class=" dark:border-base-850 text-xs flex items-center justify-between">
-								<div class="px-2 py-1.5 font-normal text-base-900 dark:text-base-0 flex-1">
+								<div class="px-2 py-1.5 font-normal text-base-900 dark:text-base-0 flex-1 min-w-0">
 									<div class="flex items-center gap-2">
 										<ProfilePreview {user} side="right" align="center" sideOffset={6}>
 											<img
@@ -286,7 +287,7 @@
 												alt="user"
 											/>
 										</ProfilePreview>
-										<Tooltip content={user.email} placement="top-start">
+										<Tooltip content={user.email} placement="top-start" className="flex min-w-0">
 											<div class="font-normal truncate">{user.name}</div>
 										</Tooltip>
 

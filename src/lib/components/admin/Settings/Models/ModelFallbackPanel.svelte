@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount, tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
@@ -98,7 +99,7 @@
 		loading = true;
 		loadFailed = false;
 		try {
-			const res = await getModelFallbackConfig(localStorage.token);
+			const res = await getModelFallbackConfig(getAccessToken());
 			if (!res || !Array.isArray(res.MODEL_FALLBACK_LIST)) throw new Error();
 			applyConfig(res);
 			savedSnapshot = getSnapshot();
@@ -127,7 +128,7 @@
 		};
 
 		try {
-			const res = await setModelFallbackConfig(localStorage.token, payload);
+			const res = await setModelFallbackConfig(getAccessToken(), payload);
 			applyConfig(res);
 			savedSnapshot = getSnapshot();
 			dirty = false;

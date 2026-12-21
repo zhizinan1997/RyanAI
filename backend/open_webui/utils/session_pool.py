@@ -116,6 +116,7 @@ async def get_session() -> aiohttp.ClientSession:
             read_bufsize=AIOHTTP_CLIENT_READ_BUFFER_SIZE,
             timeout=timeout,
             trust_env=True,
+            cookie_jar=aiohttp.DummyCookieJar(),
             middlewares=(sign_aws_request,),
         )
         log.info(

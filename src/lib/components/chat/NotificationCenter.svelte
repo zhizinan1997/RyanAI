@@ -35,6 +35,7 @@
 </script>
 
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onDestroy, onMount } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
@@ -95,7 +96,7 @@
 	const refresh = async () => {
 		loading = true;
 		try {
-			const res = await getNotifications(localStorage.token, 1, 100, false);
+			const res = await getNotifications(getAccessToken(), 1, 100, false);
 			// A network failure comes back as null rather than an error.
 			if (!res) throw new Error('No response');
 			notifications.set(res.items ?? []);

@@ -1099,6 +1099,7 @@ async def search_memories(
                     'type': memory.type,
                     'path': memory.path,
                     'content': memory.content,
+                    **({'added_by': memory.user.name} if memory.folder_id and memory.user else {}),
                     'created_at': time.strftime('%Y-%m-%d', time.localtime(memory.created_at)),
                     'updated_at': time.strftime('%Y-%m-%d', time.localtime(memory.updated_at)),
                 }
@@ -1127,6 +1128,8 @@ async def update_memory(
     Path is optional. Use it as a stable memory address to group related memories.
     Prefer an existing path from list_memory_paths when one fits.
     Leave path empty when no useful grouping is clear. Leave path out of a replace to keep it.
+    In a folder's chat, added memories are shared with everyone who can open the folder, so do not copy
+    personal details from the user's account memories into them.
 
     Operation shapes:
     - {"action": "add", "content": "...", "type": "user"|"context", "path": "..."}
@@ -1159,7 +1162,7 @@ async def list_memories(
     __user__: dict = None,
 ) -> str:
     """
-    List all stored memories for the user, including IDs and timestamps.
+    List all stored memories this chat can see, including IDs and timestamps.
 
     :return: JSON list of all memories with id, content, and dates
     """
@@ -1178,6 +1181,7 @@ async def list_memories(
                     'type': m.type,
                     'path': m.path,
                     'content': m.content,
+                    **({'added_by': m.user.name} if m.folder_id and m.user else {}),
                     'created_at': time.strftime('%Y-%m-%d %H:%M', time.localtime(m.created_at)),
                     'updated_at': time.strftime('%Y-%m-%d %H:%M', time.localtime(m.updated_at)),
                 }
@@ -2693,15 +2697,12 @@ async def search_knowledge_bases(
 
         knowledge_bases = []
         for knowledge_base in result.items:
-            files = await Knowledges.get_files_by_id(knowledge_base.id)
-            file_count = len(files) if files else 0
-
             knowledge_bases.append(
                 {
                     'id': knowledge_base.id,
                     'name': knowledge_base.name,
                     'description': knowledge_base.description or '',
-                    'file_count': file_count,
+                    'file_count': knowledge_base.file_count,
                     'updated_at': knowledge_base.updated_at,
                 }
             )
@@ -3604,7 +3605,7 @@ async def list_knowledge(
     if isinstance(knowledge_id, str) and knowledge_id.lower() in ('none', 'null', ''):
         knowledge_id = None
 
-    count = min(count, 200)
+    count = max(1, min(count, 200))
 
     try:
         from open_webui.models.access_grants import AccessGrants
@@ -3637,8 +3638,7 @@ async def list_knowledge(
                         user_group_ids=set(user_group_ids),
                     )
                 ):
-                    kb_files = await Knowledges.get_files_by_id(knowledge.id)
-                    file_count = len(kb_files) if kb_files else 0
+                    file_count = await Knowledges.get_file_count_by_id(knowledge.id)
 
                     kb_entry = {
                         'id': knowledge.id,
@@ -3649,8 +3649,15 @@ async def list_knowledge(
 
                     # Include file listing only when this KB is targeted
                     if knowledge_id and knowledge_id == knowledge.id:
-                        if kb_files:
-                            paged_files = kb_files[skip : skip + count]
+                        if file_count:
+                            result = await Knowledges.search_files_by_id(
+                                knowledge_id=knowledge.id,
+                                user_id=user_id,
+                                filter={},
+                                skip=skip,
+                                limit=count,
+                            )
+                            paged_files = result.items
                             kb_entry['files'] = [{'id': f.id, 'filename': f.filename} for f in paged_files]
                             kb_entry['files_skip'] = skip
                             kb_entry['files_count'] = len(paged_files)
@@ -5212,8 +5219,11 @@ def _match_status(statuses: list[dict], value: str) -> str:
 
 
 async def _match_assignee(folder, value: str, user) -> str | None:
+    from open_webui.internal.db import get_async_db_context
+    from open_webui.models.tasks import Task
     from open_webui.utils.access_control.tasks import folder_user_ids
     from open_webui.utils.auth import is_verified_user
+    from sqlalchemy import select
 
     text = value.strip().lower()
     if text in ('', 'none', 'nobody', 'unassigned'):
@@ -5233,6 +5243,12 @@ async def _match_assignee(folder, value: str, user) -> str | None:
     else:
         candidates = await Users.get_users_by_user_ids(list(writers))
     matches = [u for u in candidates if is_verified_user(u) and text in (u.name.lower(), (u.email or '').lower())]
+    if not matches:
+        # Archived people keep their tasks, so searches still find them.
+        async with get_async_db_context() as db:
+            assignee_ids = await db.scalars(select(Task.assignee_id).where(Task.folder_id == folder.id).distinct())
+            assignees = await Users.get_users_by_user_ids(list(assignee_ids), db=db)
+        matches = [u for u in assignees if u.archived_at and text in (u.name.lower(), (u.email or '').lower())]
     if len(matches) != 1:
         raise ValueError(f'No single person named "{value}" can edit this folder')
     return matches[0].id
@@ -5363,6 +5379,7 @@ async def manage_task(
         from open_webui.routers.tasks import notify_assignee, notify_task_change
         from open_webui.utils.access_control.folders import has_folder_access
         from open_webui.utils.access_control.tasks import has_task_access
+        from open_webui.utils.auth import is_verified_user
 
         task = TaskFields.model_validate(task or {})
         user, readable, folder_id, chat = await _task_context(__user__['id'], __chat_id__, folder)
@@ -5391,6 +5408,8 @@ async def manage_task(
                 due_date=(task.due_date or '').strip() or None,
                 tags=(task.tags or '').split(','),
             )
+            if form.assignee_id and not is_verified_user(await Users.get_user_by_id(form.assignee_id)):
+                return JSONCodec.dumps({'error': f'No single person named "{task.assignee}" can edit this folder'})
             saved = await Tasks.insert_new_task(user.id, form, statuses)
             if form.tags:
                 await Tags.set_resource_tags('task', saved.id, form.tags, target.user_id)
@@ -5434,6 +5453,8 @@ async def manage_task(
         if task.due_date is not None:
             changes['due_date'] = task.due_date.strip() or None
         form = TaskUpdateForm(**changes)
+        if form.assignee_id and not is_verified_user(await Users.get_user_by_id(form.assignee_id)):
+            return JSONCodec.dumps({'error': f'No single person named "{task.assignee}" can edit this folder'})
         previous_assignee = saved.assignee_id
         saved = await Tasks.update_task(saved.id, user.id, form.model_dump(include=set(changes)), statuses)
         if task.tags is not None and target:

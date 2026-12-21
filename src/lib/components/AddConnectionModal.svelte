@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { toast } from 'svelte-sonner';
 	import { getContext, onMount, tick } from 'svelte';
 	const i18n = getContext<any>('i18n');
@@ -118,7 +119,7 @@
 			}
 		}
 
-		const res = await verifyOllamaConnection(localStorage.token, {
+		const res = await verifyOllamaConnection(getAccessToken(), {
 			url,
 			key,
 			config: {
@@ -156,7 +157,7 @@
 			}
 		}
 
-		const res = await verifyOpenAIConnection(localStorage.token, {
+		const res = await verifyOpenAIConnection(getAccessToken(), {
 			url,
 			key,
 			config: {
@@ -244,7 +245,7 @@
 		if (profileImageUrl.startsWith('data:')) {
 			const blob = await (await fetch(profileImageUrl)).blob();
 			const uploaded = await uploadFile(
-				localStorage.token,
+				getAccessToken(),
 				new File([blob], `profile.${blob.type.split('/')[1]}`, { type: blob.type }),
 				null,
 				false,
@@ -534,7 +535,7 @@
 								{$i18n.t('settings.admin.connections.manageOllamaApiConnections.description')}
 								<a
 									class="font-normal underline hover:text-base-700 dark:hover:text-base-300"
-									href="https://docs.openwebui.com/troubleshooting/connection-error#connection-to-ollama-server"
+									href="https://docs.openwebui.com/troubleshooting/models-unreachable#connection-to-ollama-server"
 									target="_blank"
 								>
 									{$i18n.t('Click here for help.')}

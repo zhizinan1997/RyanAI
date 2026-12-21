@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { withListFocus } from '$lib/utils/listFocus';
 	import type { WorkspaceContext } from '$lib/types';
 	import { getPageContext } from '$lib/utils/page';
@@ -139,7 +140,7 @@
 			id: 'prompts-export',
 			label: $i18n.t('Export JSON'),
 			onClick: async () => {
-				const _prompts = await getPrompts(localStorage.token).catch((error) => {
+				const _prompts = await getPrompts(getAccessToken()).catch((error) => {
 					toast.error(`${error}`);
 					return null;
 				});
@@ -206,7 +207,7 @@
 
 		try {
 			const res = await getPromptItems(
-				localStorage.token,
+				getAccessToken(),
 				query,
 				filters.viewOption,
 				filters.tags,
@@ -230,11 +231,11 @@
 
 				// get tags and owners
 				const [fetchedTags, fetchedOwners] = await Promise.all([
-					getPromptTags(localStorage.token).catch((error) => {
+					getPromptTags(getAccessToken()).catch((error) => {
 						if (!signal.aborted) toast.error(`${error}`);
 						return [];
 					}),
-					getPromptOwners(localStorage.token).catch(() => owners)
+					getPromptOwners(getAccessToken()).catch(() => owners)
 				]);
 				if (!signal.aborted) {
 					tags = fetchedTags;
@@ -290,7 +291,7 @@
 	};
 
 	const createPromptHandler = async (prompt: PromptDraft) => {
-		const res = await createNewPrompt(localStorage.token, prompt);
+		const res = await createNewPrompt(getAccessToken(), prompt);
 
 		if (res) {
 			toast.success($i18n.t('Prompt created successfully'));
@@ -334,7 +335,7 @@
 	const deleteHandler = async (prompt) => {
 		const command = prompt.command;
 
-		const res = await deletePromptById(localStorage.token, prompt.id).catch((err) => {
+		const res = await deletePromptById(getAccessToken(), prompt.id).catch((err) => {
 			toast.error(err);
 			return null;
 		});
@@ -476,7 +477,7 @@
 					console.log(savedPrompts);
 
 					for (const prompt of savedPrompts) {
-						await createNewPrompt(localStorage.token, {
+						await createNewPrompt(getAccessToken(), {
 							command: prompt.command,
 							name: prompt.name || prompt.title,
 							content: prompt.content,
@@ -562,7 +563,7 @@
 		{:else if (prompts ?? []).length !== 0}
 			<div class="@container">
 				<div
-					class="grid grid-cols-[minmax(0,1fr)_9rem_8rem_9.5rem] items-center gap-x-4 px-2 @max-[48rem]:grid-cols-[minmax(0,1fr)_7rem_9.5rem] @max-[48rem]:gap-x-3 @max-[36rem]:grid-cols-[minmax(0,1fr)_9.5rem] @max-[36rem]:gap-x-2 min-h-6 text-xs text-base-500 dark:text-base-400"
+					class="grid grid-cols-[minmax(0,1fr)_9rem_8rem_9.5rem] items-center gap-x-4 px-2 @max-[48rem]:grid-cols-[minmax(0,1fr)_7rem_9.5rem] @max-[48rem]:gap-x-3 @max-[36rem]:grid-cols-[minmax(0,1fr)_auto] @max-[36rem]:gap-x-2 min-h-6 text-xs text-base-500 dark:text-base-400"
 				>
 					<button
 						class="flex min-w-0 flex-1 items-center gap-1 py-0.5 text-start"
@@ -601,7 +602,7 @@
 				<div class="grid gap-y-0.5">
 					{#each prompts as prompt (prompt.id)}
 						<div
-							class="grid grid-cols-[minmax(0,1fr)_9rem_8rem_9.5rem] items-center gap-x-4 px-2 @max-[48rem]:grid-cols-[minmax(0,1fr)_7rem_9.5rem] @max-[48rem]:gap-x-3 @max-[36rem]:grid-cols-[minmax(0,1fr)_9.5rem] @max-[36rem]:gap-x-2 min-h-12 rounded-lg py-1.5 hover:bg-base-1000/[0.03] dark:hover:bg-base-0/[0.03] group cursor-pointer text-start"
+							class="grid grid-cols-[minmax(0,1fr)_9rem_8rem_9.5rem] items-center gap-x-4 px-2 @max-[48rem]:grid-cols-[minmax(0,1fr)_7rem_9.5rem] @max-[48rem]:gap-x-3 @max-[36rem]:grid-cols-[minmax(0,1fr)_auto] @max-[36rem]:gap-x-2 min-h-12 rounded-lg py-1.5 hover:bg-base-1000/[0.03] dark:hover:bg-base-0/[0.03] group cursor-pointer text-start"
 							role="presentation"
 							on:click={(e) => {
 								if (shouldIgnoreRowClick(e.target)) return;
@@ -777,7 +778,7 @@
 															bind:state={prompt.is_active}
 															ariaLabel={$i18n.t('Enabled')}
 															on:change={async () => {
-																togglePromptById(localStorage.token, prompt.id);
+																togglePromptById(getAccessToken(), prompt.id);
 															}}
 														/>
 													</Tooltip>

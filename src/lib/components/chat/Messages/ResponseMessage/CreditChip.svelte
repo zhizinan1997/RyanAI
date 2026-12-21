@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext } from 'svelte';
 
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
@@ -25,7 +26,7 @@
 		loading = true;
 		failed = false;
 		try {
-			const res = await getMessageCreditLogs(localStorage.token, messageId);
+			const res = await getMessageCreditLogs(getAccessToken(), messageId);
 			charges = res?.logs ?? [];
 			balance = res?.balance ?? null;
 		} catch {

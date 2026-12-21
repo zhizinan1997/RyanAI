@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount } from 'svelte';
 	import { user } from '$lib/stores';
 	import { listCreditLog } from '$lib/apis/credit';
@@ -26,7 +27,7 @@
 
 	const loadLogs = async (append: boolean) => {
 		loading = true;
-		const data = await listCreditLog(localStorage.token, page).catch((error) => {
+		const data = await listCreditLog(getAccessToken(), page).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
@@ -51,7 +52,7 @@
 	};
 
 	const doInit = async () => {
-		const sessionUser = await getSessionUser(localStorage.token).catch((error) => {
+		const sessionUser = await getSessionUser(getAccessToken()).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});

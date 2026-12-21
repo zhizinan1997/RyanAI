@@ -14,6 +14,7 @@
 		temporaryChat,
 		user
 	} from '$lib/stores';
+	import { inboxCount } from '$lib/stores/inbox';
 
 	import { slide } from 'svelte/transition';
 
@@ -33,6 +34,7 @@
 	import EllipsisHorizontal from '../icons/EllipsisHorizontal.svelte';
 	import ChatPlus from '../icons/ChatPlus.svelte';
 	import SplitPanel from '../icons/SplitPanel.svelte';
+	import InboxBadge from '../layout/InboxBadge.svelte';
 	import { isTemporaryChatId } from '$lib/utils/chatId';
 	import ChatParticipants from '$lib/components/common/ChatParticipants.svelte';
 	import TaskChip from '$lib/components/tasks/TaskChip.svelte';
@@ -75,10 +77,11 @@
 		{#if !chat?.id}
 			<Tooltip content={$i18n.t(`Temporary Chat`)}>
 				<button
-					class="flex size-6 cursor-pointer items-center justify-center rounded-lg text-base-500 transition hover:bg-base-50/40 hover:text-base-700 dark:text-base-400 dark:hover:bg-base-800/40 dark:hover:text-base-200"
+					class="flex size-6 cursor-pointer items-center justify-center high-contrast:max-md:in-[nav]:size-9 rounded-lg text-base-500 transition-colors hover:text-base-700 dark:text-base-400 dark:hover:text-base-200"
 					id="temporary-chat-button"
 					on:click={() => onTemporaryChange?.(!$temporaryChat)}
 					aria-label={$i18n.t(`Temporary Chat`)}
+					aria-pressed={$temporaryChat}
 				>
 					{#if $temporaryChat}
 						<ChatBubbleDottedChecked className="size-4" strokeWidth="1.5" />
@@ -115,7 +118,7 @@
 			<button
 				class="flex size-6 {$showSidebar
 					? 'md:hidden'
-					: ''} cursor-pointer items-center justify-center rounded-lg text-base-500 transition hover:bg-base-50/40 hover:text-base-700 dark:text-base-400 dark:hover:bg-base-800/40 dark:hover:text-base-200"
+					: ''} cursor-pointer items-center justify-center high-contrast:max-md:in-[nav]:size-9 rounded-lg text-base-500 transition-colors hover:text-base-700 dark:text-base-400 dark:hover:text-base-200"
 				on:click={() => {
 					initNewChat();
 				}}
@@ -169,14 +172,17 @@
 						<Tooltip content={$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}>
 							<button
 								id="sidebar-toggle-button"
-								class="flex cursor-pointer rounded-lg text-base-500 transition hover:bg-base-50/40 hover:text-base-700 dark:text-base-400 dark:hover:bg-base-800/40 dark:hover:text-base-200"
+								class="flex cursor-pointer items-center justify-center high-contrast:max-md:in-[nav]:size-9 rounded-lg text-base-500 transition-colors hover:text-base-700 dark:text-base-400 dark:hover:text-base-200"
 								on:click={() => {
 									showSidebar.set(!$showSidebar);
 								}}
-								aria-label={$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}
+								aria-label={`${$showSidebar ? $i18n.t('Close Sidebar') : $i18n.t('Open Sidebar')}${!$showSidebar && $config?.features?.enable_notifications && $inboxCount ? ` · ${$i18n.t('Notifications')} (${$inboxCount})` : ''}`}
 							>
-								<div class="self-center p-1.5">
+								<div class="relative self-center p-1.5">
 									<Sidebar className="size-4" />
+									{#if !$showSidebar}
+										<InboxBadge className="-top-0.5 -translate-x-0.5 text-[0.5625rem]" />
+									{/if}
 								</div>
 							</button>
 						</Tooltip>
@@ -234,7 +240,7 @@
 					{#if history.currentId || $selectedMachineId || $user?.role === 'admin' || ($user?.role === 'user' && ($user.permissions?.chat?.side_chat ?? false))}
 						<Tooltip content={$i18n.t('Tabs')}>
 							<button
-								class="flex size-6 cursor-pointer items-center justify-center rounded-lg text-base-500 transition hover:bg-base-50/40 hover:text-base-700 dark:text-base-400 dark:hover:bg-base-800/40 dark:hover:text-base-200"
+								class="flex size-6 cursor-pointer items-center justify-center high-contrast:max-md:in-[nav]:size-9 rounded-lg text-base-500 transition-colors hover:text-base-700 dark:text-base-400 dark:hover:text-base-200"
 								on:click={() => showTabs.set(!$showTabs)}
 								aria-label={$i18n.t('Tabs')}
 								aria-expanded={!!$showTabs}

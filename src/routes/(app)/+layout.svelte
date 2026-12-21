@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasSession, getAccessToken } from '$lib/stores/session';
 	import { toast } from 'svelte-sonner';
 	import { onMount, tick, getContext, setContext } from 'svelte';
 	import type { AppLayoutContext } from '$lib/types';
@@ -45,19 +46,17 @@
 		mobile,
 		chatId,
 		chats,
-		folders,
-		refreshActivity,
-		refreshActiveFolders
+		folders
 	} from '$lib/stores';
 
 	import Sidebar from '$lib/components/layout/Sidebar.svelte';
 	import Chat from '$lib/components/chat/Chat.svelte';
 	import { pageTabKey } from '$lib/components/chat/Tabs/tabs';
+	import SettingsModal from '$lib/components/chat/SettingsModal.svelte';
 	import ChangelogModal from '$lib/components/ChangelogModal.svelte';
 	import UserProfileModal from '$lib/components/UserProfileModal.svelte';
 	import AccountPending from '$lib/components/layout/Overlay/AccountPending.svelte';
 	import UpdateInfoToast from '$lib/components/layout/UpdateInfoToast.svelte';
-	import SettingsModal from '$lib/components/chat/SettingsModal.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import SplashNoticeOverlay from '$lib/components/layout/Overlay/SplashNotice.svelte';
 	import ChevronLeft from '$lib/components/icons/ChevronLeft.svelte';
@@ -74,9 +73,6 @@
 
 	let ready = false;
 	let loaded = false;
-	// Settings (including the admin panels) mount on first open, then stay mounted.
-	let settingsRequested = false;
-	$: if ($showSettings) settingsRequested = true;
 	$: routeHasTabs = [
 		'/(app)',
 		'/(app)/c/[id]',
@@ -101,7 +97,7 @@
 	};
 
 	const setUserSettings = async () => {
-		const userSettings = await getUserSettings(localStorage.token);
+		const userSettings = await getUserSettings(getAccessToken());
 
 		if (userSettings?.ui) {
 			settings.set(userSettings.ui);
@@ -113,7 +109,7 @@
 	};
 
 	const setModels = async () => {
-		models.set(await getModels(localStorage.token));
+		models.set(await getModels(getAccessToken()));
 	};
 
 	const refreshMachines = async () => {
@@ -122,38 +118,38 @@
 			return;
 		}
 		const userId = $user?.id;
-		if (!userId || !localStorage.token) return;
-		const systemMachines = await getMachines(localStorage.token);
+		if (!userId || !hasSession()) return;
+		const systemMachines = await getMachines(getAccessToken());
 		if ($user?.id !== userId || !$config?.features?.enable_tool_servers) return;
 		machines.set(
 			systemMachines.map((machine) => ({
 				...machine,
 				url: `${WEBUI_API_BASE_URL}/machines/${machine.id}`,
-				key: localStorage.token
+				key: getAccessToken()
 			}))
 		);
 	};
 
 	const setNotifications = async () => {
-		const response = await getNotifications(localStorage.token, 1, 100, false);
+		const response = await getNotifications(getAccessToken(), 1, 100, false);
 		notifications.set(response.items);
 	};
 
 	const setBanners = async () => {
-		const bannersData = await getBanners(localStorage.token);
+		const bannersData = await getBanners(getAccessToken());
 		banners.set(bannersData);
 	};
 
 	const setTools = async () => {
-		const toolsData = await getTools(localStorage.token);
+		const toolsData = await getTools(getAccessToken());
 		tools.set(toolsData);
 	};
 
 	const refreshAccess = async () => {
-		if (!localStorage.token) return;
+		if (!hasSession()) return;
 		try {
-			const sessionUser = await getSessionUser(localStorage.token);
-			if (!sessionUser || !localStorage.token) return;
+			const sessionUser = await getSessionUser(getAccessToken());
+			if (!sessionUser || !hasSession()) return;
 
 			const hadAccess = ['user', 'admin'].includes($user?.role);
 			const hasAccess = ['user', 'admin'].includes(sessionUser.role);
@@ -179,8 +175,8 @@
 				setModels(),
 				setTools(),
 				refreshMachines(),
-				getSkills(localStorage.token).then((value) => skills.set(value)),
-				getFolders(localStorage.token)
+				getSkills(getAccessToken()).then((value) => skills.set(value)),
+				getFolders(getAccessToken())
 					.catch(() => [])
 					.then((value) => folders.set(value))
 			]);
@@ -370,22 +366,19 @@
 		// each of these shows up when it arrives.
 		void setBanners().catch((e) => console.error('Failed to load banners:', e));
 		void setNotifications().catch((e) => console.error('Failed to load notifications:', e));
-		// The new-chat page lists these under the composer; started now so they're in before it draws.
-		void refreshActivity(localStorage.token);
-		void refreshActiveFolders(localStorage.token);
 		const lists = Promise.all([
 			setTools().catch((e) => console.error('Failed to load tools:', e)),
 			refreshMachines().catch((e) => console.error('Failed to load machines:', e)),
 			// The chat needs these to apply a model's defaults; without them here it
 			// fetches them one after the other during set-up.
-			getFunctions(localStorage.token)
+			getFunctions(getAccessToken())
 				.then((value) => functions.set(value))
 				.catch((e) => console.error('Failed to load functions:', e)),
-			getSkills(localStorage.token)
+			getSkills(getAccessToken())
 				.then((value) => skills.set(value))
 				.catch((e) => console.error('Failed to load skills:', e))
 		]);
-		const modelList = getModels(localStorage.token).catch((e) => {
+		const modelList = getModels(getAccessToken()).catch((e) => {
 			console.error('Failed to load models:', e);
 			// Loaded, with nothing to list: null would mean the list is still on its way.
 			return [];
@@ -574,7 +567,7 @@
 	}
 
 	const checkForVersionUpdates = async () => {
-		version = await getVersionUpdates(localStorage.token).catch((error) => {
+		version = await getVersionUpdates(getAccessToken()).catch((error) => {
 			return {
 				current: WEBUI_VERSION,
 				latest: null
@@ -583,9 +576,7 @@
 	};
 </script>
 
-{#if settingsRequested}
-	<SettingsModal bind:show={$showSettings} onTabChange={syncSettingsUrl} />
-{/if}
+<SettingsModal bind:show={$showSettings} onTabChange={syncSettingsUrl} />
 <ChangelogModal bind:show={$showChangelog} />
 <SplashNoticeOverlay
 	bind:show={showSplashNotice}
@@ -618,7 +609,7 @@
 				<Sidebar />
 
 				{#if loaded}
-					<main class="contents">
+					<main class="contents" inert={$mobile && $showSidebar}>
 						<div id="main-content" tabindex="-1" class="sr-only start-0 top-0"></div>
 						{#if routeHasTabs || usePageTabs}
 							<Chat

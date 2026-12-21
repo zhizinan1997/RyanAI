@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onDestroy, onMount } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as I18n } from 'i18next';
@@ -64,8 +65,8 @@
 		loadFailed = false;
 		try {
 			[settings, connections] = await Promise.all([
-				getBotGatewayUserSettings(localStorage.token),
-				getBotGatewayUserConnections(localStorage.token)
+				getBotGatewayUserSettings(getAccessToken()),
+				getBotGatewayUserConnections(getAccessToken())
 			]);
 		} catch {
 			loadFailed = true;
@@ -77,7 +78,7 @@
 	const saveModel = async () => {
 		saving = true;
 		try {
-			settings = await updateBotGatewayUserSettings(localStorage.token, {
+			settings = await updateBotGatewayUserSettings(getAccessToken(), {
 				default_model_id: settings.default_model_id || null
 			});
 			toast.success($i18n.t('Bot model preference saved.'));
@@ -92,7 +93,7 @@
 		if (busyChannel || !qqAppId.trim() || !qqAppSecret.trim()) return;
 		busyChannel = 'qq';
 		try {
-			await setBotGatewayUserQQCredentials(localStorage.token, {
+			await setBotGatewayUserQQCredentials(getAccessToken(), {
 				app_id: qqAppId.trim(),
 				app_secret: qqAppSecret
 			});
@@ -117,7 +118,7 @@
 		if (qqStatusPollInFlight) return;
 		qqStatusPollInFlight = true;
 		try {
-			connections = await getBotGatewayUserConnections(localStorage.token);
+			connections = await getBotGatewayUserConnections(getAccessToken());
 			const connection = connections.find((item) => item.channel === 'qq');
 			if (
 				!connection?.configured ||
@@ -153,12 +154,12 @@
 		loginPollInFlight = true;
 		const attempt = loginAttempt;
 		try {
-			const session = await getBotGatewayUserLoginState(localStorage.token);
+			const session = await getBotGatewayUserLoginState(getAccessToken());
 			if (!showLogin || attempt !== loginAttempt || isLoginFinished(loginSession?.state)) return;
 			loginSession = session;
 			if (isLoginFinished(loginSession.state)) {
 				stopPolling();
-				connections = await getBotGatewayUserConnections(localStorage.token);
+				connections = await getBotGatewayUserConnections(getAccessToken());
 			}
 		} catch {
 			/* keep the QR visible during transient polling errors */
@@ -173,7 +174,7 @@
 		busyChannel = 'wechat';
 		showLogin = true;
 		try {
-			const initial = await beginBotGatewayUserLogin(localStorage.token);
+			const initial = await beginBotGatewayUserLogin(getAccessToken());
 			if (!showLogin || attempt !== loginAttempt) return;
 			loginSession = initial;
 			// GET returns the connection's current login, not a particular attempt.
@@ -183,7 +184,7 @@
 				void pollLogin();
 			}
 			try {
-				connections = await getBotGatewayUserConnections(localStorage.token);
+				connections = await getBotGatewayUserConnections(getAccessToken());
 			} catch {
 				// A failed list refresh must not hide a successful login or usable QR code.
 			}
@@ -211,7 +212,7 @@
 			return;
 		busyChannel = channel;
 		try {
-			await logoutBotGatewayUserConnection(localStorage.token, channel);
+			await logoutBotGatewayUserConnection(getAccessToken(), channel);
 			if (channel === 'qq') stopQQStatusPolling();
 			else {
 				showLogin = false;
@@ -221,7 +222,7 @@
 			connections = connections.filter((item) => item.channel !== channel);
 			toast.success($i18n.t('{{bot}} bot unbound and disconnected.', { bot: botLabel }));
 			try {
-				connections = await getBotGatewayUserConnections(localStorage.token);
+				connections = await getBotGatewayUserConnections(getAccessToken());
 			} catch {
 				// Keep the confirmed local removal when the follow-up refresh is temporarily unavailable.
 			}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken, clearAccessToken } from '$lib/stores/session';
 	import DOMPurify from 'dompurify';
 
 	import { getBackendConfig, getVersionUpdates } from '$lib/apis';
@@ -56,7 +57,7 @@
 		'w-full h-7 rounded-lg border border-base-100/50 bg-base-50/40 px-2 text-xs text-base-700 outline-hidden transition-colors placeholder:text-base-300 focus:border-blue-400 dark:border-base-0/[0.04] dark:bg-base-0/[0.03] dark:text-base-300 dark:placeholder:text-base-700 dark:focus:border-blue-500';
 	const checkForVersionUpdates = async () => {
 		updateAvailable = null;
-		version = await getVersionUpdates(localStorage.token).catch((error) => {
+		version = await getVersionUpdates(getAccessToken()).catch((error) => {
 			return {
 				current: WEBUI_VERSION,
 				latest: null
@@ -93,7 +94,7 @@
 	const updateNotifications = async () => {
 		for (const id of [...deletedNotificationIds]) {
 			try {
-				await deleteNotification(localStorage.token, id);
+				await deleteNotification(getAccessToken(), id);
 			} catch (error) {
 				if (error !== 'Notification not found') throw error;
 			}
@@ -111,17 +112,17 @@
 		for (const notification of [...notifications].reverse()) {
 			const payload = notificationPayload(notification);
 			if (notification.id.startsWith('local-')) {
-				const created = await createNotification(localStorage.token, payload);
+				const created = await createNotification(getAccessToken(), payload);
 				// Swap in the stored copy right away so a later failure cannot create it twice.
 				notifications = notifications.map((item) => (item.id === notification.id ? created : item));
 			} else if (saved.get(notification.id) !== JSON.stringify(payload)) {
-				await updateNotification(localStorage.token, notification.id, payload);
+				await updateNotification(getAccessToken(), notification.id, payload);
 			}
 		}
 
 		const [allNotifications, activeNotifications] = await Promise.all([
-			getNotifications(localStorage.token, 1, 100, true),
-			getNotifications(localStorage.token, 1, 100, false)
+			getNotifications(getAccessToken(), 1, 100, true),
+			getNotifications(getAccessToken(), 1, 100, false)
 		]);
 		notifications = allNotifications.items;
 		_notifications.set(activeNotifications.items);
@@ -133,10 +134,10 @@
 		try {
 			// Check before anything is written, so a bad row never leaves half the page saved.
 			validateNotifications();
-			const res = await updateAdminConfig(localStorage.token, adminConfig);
+			const res = await updateAdminConfig(getAccessToken(), adminConfig);
 			if (!res) throw new Error($i18n.t('Failed to update settings'));
 			if (res.sessions_revoked) {
-				localStorage.removeItem('token');
+				clearAccessToken();
 				window.location.href = '/auth?state=logout&form=signin';
 				return;
 			}
@@ -159,8 +160,8 @@
 	};
 
 	onMount(async () => {
-		adminConfig = await getAdminConfig(localStorage.token);
-		const notificationsRes = await getNotifications(localStorage.token, 1, 100, true).catch(() => ({
+		adminConfig = await getAdminConfig(getAccessToken());
+		const notificationsRes = await getNotifications(getAccessToken(), 1, 100, true).catch(() => ({
 			items: []
 		}));
 		notifications = notificationsRes?.items ?? [];

@@ -49,9 +49,9 @@
 
 	let cachedUsageSummary: UsageSummary | null = null;
 	let cachedUsageSummaryAt = 0;
-	let cachedUsageSummaryToken = '';
+	let cachedUsageSummaryAccount = '';
 	let usageSummaryRequest: Promise<UsageSummary | null> | null = null;
-	let usageSummaryRequestToken = '';
+	let usageSummaryRequestAccount = '';
 </script>
 
 <script lang="ts">
@@ -61,6 +61,7 @@
 	import { toast } from 'svelte-sonner';
 
 	import { user } from '$lib/stores';
+	import { getAccessToken, hasSession } from '$lib/stores/session';
 	import { getSessionUser } from '$lib/apis/auths';
 	import { getMyUsageSummary } from '$lib/apis/credit';
 	import { checkin as submitCheckin, getCheckinConfig } from '$lib/apis/checkin';
@@ -100,28 +101,31 @@
 		maximumFractionDigits: 6
 	});
 
-	const hasFreshUsageSummary = (token: string) =>
+	// Browser sign-ins keep their token in an HttpOnly cookie, so the cache is keyed by account.
+	const currentAccount = () => (hasSession() ? ($user?.id ?? '') : '');
+
+	const hasFreshUsageSummary = (account: string) =>
 		!!cachedUsageSummary &&
-		cachedUsageSummaryToken === token &&
+		cachedUsageSummaryAccount === account &&
 		Date.now() - cachedUsageSummaryAt < USAGE_SUMMARY_CACHE_TTL;
 
 	const loadUsageSummary = async ({
 		force = false,
 		showSpinner = true
 	}: UsageSummaryLoadOptions = {}) => {
-		const token = localStorage.token;
-		if (!token) {
+		const account = currentAccount();
+		if (!account) {
 			summary = null;
 			return null;
 		}
 
-		if (!force && hasFreshUsageSummary(token)) {
+		if (!force && hasFreshUsageSummary(account)) {
 			summary = cachedUsageSummary;
 			error = '';
 			return summary;
 		}
 
-		if (usageSummaryRequest && usageSummaryRequestToken === token) {
+		if (usageSummaryRequest && usageSummaryRequestAccount === account) {
 			if (showSpinner && !summary) {
 				loading = true;
 			}
@@ -141,17 +145,17 @@
 			error = '';
 		}
 
-		const requestToken = token;
-		usageSummaryRequestToken = requestToken;
-		const request = getMyUsageSummary(requestToken)
+		const requestAccount = account;
+		usageSummaryRequestAccount = requestAccount;
+		const request = getMyUsageSummary(getAccessToken())
 			.then((res) => {
 				if (!res) {
 					return null;
 				}
 				cachedUsageSummary = res;
 				cachedUsageSummaryAt = Date.now();
-				cachedUsageSummaryToken = requestToken;
-				if (localStorage.token === requestToken) {
+				cachedUsageSummaryAccount = requestAccount;
+				if (currentAccount() === requestAccount) {
 					summary = res;
 					error = '';
 				}
@@ -159,7 +163,7 @@
 			})
 			.catch((err) => {
 				console.error('Failed to load usage summary:', err);
-				if (!summary && localStorage.token === requestToken) {
+				if (!summary && currentAccount() === requestAccount) {
 					error = `${err}`;
 				}
 				return null;
@@ -167,7 +171,7 @@
 			.finally(() => {
 				if (usageSummaryRequest === request) {
 					usageSummaryRequest = null;
-					usageSummaryRequestToken = '';
+					usageSummaryRequestAccount = '';
 				}
 				loading = false;
 			});
@@ -177,13 +181,13 @@
 	};
 
 	const loadCheckinConfig = async () => {
-		if (!localStorage.token) {
+		if (!hasSession()) {
 			checkinEnabled = false;
 			checkedInToday = true;
 			return;
 		}
 
-		const cfg = await getCheckinConfig(localStorage.token).catch(() => null);
+		const cfg = await getCheckinConfig(getAccessToken()).catch(() => null);
 		if (cfg) {
 			checkinEnabled = !!cfg.checkin_enabled;
 			checkedInToday = !!cfg.checked_in_today;
@@ -197,7 +201,7 @@
 		if (checkinLoading || checkedInToday) return;
 
 		checkinLoading = true;
-		const res = await submitCheckin(localStorage.token).catch((err) => {
+		const res = await submitCheckin(getAccessToken()).catch((err) => {
 			toast.error(`${err}`);
 			return null;
 		});
@@ -212,7 +216,7 @@
 		toast.success($i18n.t('Check-in successful, +{{reward}} credit', { reward: res.reward ?? 0 }));
 		await loadUsageSummary({ force: true });
 
-		const sessionUser = await getSessionUser(localStorage.token).catch(() => null);
+		const sessionUser = await getSessionUser(getAccessToken()).catch(() => null);
 		if (sessionUser) {
 			await user.set(sessionUser);
 		}

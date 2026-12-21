@@ -1153,7 +1153,7 @@ async def send_notification(request, channel, message, active_user_ids, db=None)
 
     # Batch fetch channel members in 1 query (fixes N+1)
     members = {m.user_id: m for m in await Channels.get_members_by_channel_id(channel.id, db=db)}
-    if channel.type in ['group', 'dm']:
+    if channel.type in ['group', 'dm'] or has_public_read_access_grant(channel.access_grants):
         users = await Users.get_users_by_user_ids(list(members), db=db)
     else:
         users = await get_channel_users_with_access(channel, 'read', db=db)
@@ -2379,6 +2379,14 @@ async def post_webhook_message(
     channel = await Channels.get_channel_by_id(webhook.channel_id, db=db)
     if not channel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERROR_MESSAGES.NOT_FOUND)
+
+    # A webhook only works while its creator could still create it.
+    creator = await get_verified_user_by_id(webhook.user_id)
+    if not creator:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=ERROR_MESSAGES.INVALID_URL)
+    await check_channels_access(request, creator)
+    if not await Channels.is_user_channel_manager(channel.id, creator.id, db=db) and creator.role != 'admin':
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=ERROR_MESSAGES.INVALID_URL)
 
     # Create message with webhook identity stored in meta
     message = await Messages.insert_new_message(

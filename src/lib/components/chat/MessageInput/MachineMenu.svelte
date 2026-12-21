@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	export let modelId: string | null = null;
 	import { getContext, tick } from 'svelte';
 	import type { Writable } from 'svelte/store';
@@ -33,6 +34,13 @@
 	const { chatId: activeChatId, temporary } = getChatContext();
 
 	const i18n = getContext<any>('i18n');
+	// Dynamic keys for i18next-parser.
+	// $i18n.t('Restarting {{name}}…')
+	// $i18n.t('Stopping {{name}}…')
+	// $i18n.t('Starting {{name}}…')
+	// $i18n.t('{{name}} restarted')
+	// $i18n.t('{{name}} stopped')
+	// $i18n.t('{{name}} started')
 	export let selectedMachineId: Pick<Writable<string | null>, 'subscribe' | 'set'>;
 
 	const rowClass =
@@ -163,7 +171,7 @@
 		label: string,
 		show: (opened: { target: MachineTarget; label: string }) => void
 	) => {
-		const target = resolveMachineTarget(selector, systemMachines, localStorage.token ?? '', {
+		const target = resolveMachineTarget(selector, systemMachines, getAccessToken() ?? '', {
 			chatId: $activeChatId || null,
 			modelId: modelId
 		});
@@ -180,7 +188,7 @@
 			!isSavedChatId($activeChatId)
 		)
 			return;
-		const target = resolveMachineTarget(selector, systemMachines, localStorage.token ?? '', {
+		const target = resolveMachineTarget(selector, systemMachines, getAccessToken() ?? '', {
 			chatId: $activeChatId || null,
 			modelId: modelId
 		});
@@ -460,7 +468,7 @@
 			bind:machineContext
 			onSelect={async (path) => {
 				if (isSavedChatId(chatId)) {
-					await updateChatById(localStorage.token, chatId!, { working_directory: path });
+					await updateChatById(getAccessToken(), chatId!, { working_directory: path });
 				}
 			}}
 			disabled={disabled || locked}

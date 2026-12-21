@@ -1,3 +1,10 @@
+import {
+	getAccessToken,
+	clearAccessToken,
+	withSessionLock,
+	completeBrowserSignIn
+} from '$lib/stores/session';
+import { confirmedPost } from './reauth';
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 
 export const getAdminDetails = async (token: string) => {
@@ -7,7 +14,7 @@ export const getAdminDetails = async (token: string) => {
 		method: 'GET',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -34,7 +41,7 @@ export const getAdminConfig = async (token: string) => {
 		method: 'GET',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -55,31 +62,10 @@ export const getAdminConfig = async (token: string) => {
 };
 
 export const updateAdminConfig = async (token: string, body: object) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/auths/admin/config`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify(body)
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
+	const response = await confirmedPost('/auths/admin/config', 'settings', body, token);
+	const result = await response.json();
+	if (!response.ok) throw result.detail || 'Failed to update authentication settings.';
+	return result;
 };
 
 export const uploadSplashNoticeMedia = async (token: string, media: File) => {
@@ -146,7 +132,7 @@ export const getSessionUser = async (token: string) => {
 		method: 'GET',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		},
 		credentials: 'include'
 	})
@@ -173,6 +159,7 @@ export const ldapUserSignIn = async (user: string, password: string) => {
 	const res = await fetch(`${WEBUI_API_BASE_URL}/auths/ldap`, {
 		method: 'POST',
 		headers: {
+			'X-WebUI-Client': 'browser',
 			'Content-Type': 'application/json'
 		},
 		credentials: 'include',
@@ -183,12 +170,12 @@ export const ldapUserSignIn = async (user: string, password: string) => {
 	})
 		.then(async (res) => {
 			if (!res.ok) throw await res.json();
-			return res.json();
+			return completeBrowserSignIn(res);
 		})
 		.catch((err) => {
 			console.error(err);
 
-			error = err.detail;
+			error = err.detail ?? err.message;
 			return null;
 		});
 
@@ -318,7 +305,7 @@ export const getOAuthConfig = async (token: string) => {
 		method: 'GET',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -345,7 +332,7 @@ export const updateOAuthConfig = async (token: string, body: object) => {
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		},
 		body: JSON.stringify(body)
 	})
@@ -372,6 +359,7 @@ export const userSignIn = async (email: string, password: string, cf_turnstile_t
 	const res = await fetch(`${WEBUI_API_BASE_URL}/auths/signin`, {
 		method: 'POST',
 		headers: {
+			'X-WebUI-Client': 'browser',
 			'Content-Type': 'application/json'
 		},
 		credentials: 'include',
@@ -383,12 +371,12 @@ export const userSignIn = async (email: string, password: string, cf_turnstile_t
 	})
 		.then(async (res) => {
 			if (!res.ok) throw await res.json();
-			return res.json();
+			return completeBrowserSignIn(res);
 		})
 		.catch((err) => {
 			console.error(err);
 
-			error = err.detail;
+			error = err.detail ?? err.message;
 			return null;
 		});
 
@@ -411,6 +399,7 @@ export const userSignUp = async (
 	const res = await fetch(`${WEBUI_API_BASE_URL}/auths/signup`, {
 		method: 'POST',
 		headers: {
+			'X-WebUI-Client': 'browser',
 			'Content-Type': 'application/json'
 		},
 		credentials: 'include',
@@ -424,11 +413,11 @@ export const userSignUp = async (
 	})
 		.then(async (res) => {
 			if (!res.ok) throw await res.json();
-			return res.json();
+			return completeBrowserSignIn(res);
 		})
 		.catch((err) => {
 			console.error(err);
-			error = err.detail;
+			error = err.detail ?? err.message;
 			return null;
 		});
 
@@ -474,7 +463,7 @@ export const resendSignupVerification = async (token: string) => {
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		},
 		credentials: 'include'
 	})
@@ -500,21 +489,23 @@ export const userSignOut = async () => {
 	clearChatViews();
 	const { clearFolderStates } = await import('$lib/stores/folderStates');
 	clearFolderStates();
-	const token = localStorage.getItem('token');
+	const token = getAccessToken();
 	// Revoked-session 401s during sign-out must not show "Session expired".
-	localStorage.removeItem('token');
+	clearAccessToken();
 	// Stop local access even if the hosted server cannot be reached.
 	await window.tether?.signedOut();
 	let error = null;
 
-	const res = await fetch(`${WEBUI_API_BASE_URL}/auths/signout`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			...(token ? { Authorization: `Bearer ${token}` } : {})
-		},
-		credentials: 'include'
-	})
+	const res = await withSessionLock(() =>
+		fetch(`${WEBUI_API_BASE_URL}/auths/signout`, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				...(token ? { Authorization: `Bearer ${token}` } : {})
+			},
+			credentials: 'include'
+		})
+	)
 		.then(async (res) => {
 			if (!res.ok) throw await res.json();
 			return res.json();
@@ -681,29 +672,11 @@ export const updateUserPassword = async (token: string, password: string, newPas
 	return res;
 };
 
-export const createAPIKey = async (token: string) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/auths/api_key`, {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			console.error(err);
-			error = err.detail;
-			return null;
-		});
-	if (error) {
-		throw error;
-	}
-	return res.api_key;
+export const createAPIKey = async () => {
+	const response = await confirmedPost('/auths/api_key', 'key');
+	const result = await response.json();
+	if (!response.ok) throw new Error(result.detail || 'Failed to create API key');
+	return result.api_key;
 };
 
 export const getAPIKey = async (token: string) => {
@@ -713,7 +686,7 @@ export const getAPIKey = async (token: string) => {
 		method: 'GET',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -738,7 +711,7 @@ export const deleteAPIKey = async (token: string) => {
 		method: 'DELETE',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -765,7 +738,7 @@ export const deleteOAuthSession = async (token: string, provider: string) => {
 			method: 'DELETE',
 			headers: {
 				'Content-Type': 'application/json',
-				Authorization: `Bearer ${token}`
+				...(token && { Authorization: `Bearer ${token}` })
 			}
 		}
 	)

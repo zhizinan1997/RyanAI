@@ -100,10 +100,14 @@ class SigninResponse(Token, UserProfileImageResponse):
     pass
 
 
-class SessionUserResponse(Token, UserProfileImageResponse):
+class SessionUserResponse(UserProfileImageResponse):
     expires_at: int | None = None
     permissions: dict | None = None
     credit: float = 0
+
+
+class BearerSessionUserResponse(SessionUserResponse, Token):
+    pass
 
 
 class SessionUserInfoResponse(SessionUserResponse, UserStatus):
@@ -147,6 +151,10 @@ class MfaEnrollmentResponse(SessionUserResponse):
     recovery_codes: list[str]
 
 
+class BearerMfaEnrollmentResponse(MfaEnrollmentResponse, Token):
+    pass
+
+
 class MfaChallengeForm(BaseModel):
     model_config = ConfigDict(extra='forbid')
     challenge_token: SecretStr = Field(min_length=20, max_length=160)
@@ -167,7 +175,8 @@ class MfaRecoveryForm(MfaChallengeForm):
     reset_token: SecretStr = Field(min_length=20, max_length=160)
 
 
-SigninResult = SessionUserResponse | MfaChallengeResponse | PendingUserResponse
+SessionResult = BearerSessionUserResponse | SessionUserResponse
+SigninResult = SessionResult | MfaChallengeResponse | PendingUserResponse
 
 
 class SigninForm(BaseModel):

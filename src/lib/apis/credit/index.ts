@@ -7,7 +7,7 @@ export const getMyUsageSummary = async (token: string) => {
 		method: 'GET',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -33,7 +33,7 @@ export const listCreditLog = async (token: string, page: number) => {
 	const res = await fetch(`${WEBUI_API_BASE_URL}/credit/logs?page=${page}`, {
 		method: 'GET',
 		headers: {
-			Authorization: `Bearer ${token}`
+			...(token && { Authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -61,7 +61,7 @@ export const getMessageCreditLogs = async (token: string, messageId: string) => 
 		{
 			method: 'GET',
 			headers: {
-				Authorization: `Bearer ${token}`
+				...(token && { Authorization: `Bearer ${token}` })
 			}
 		}
 	)
@@ -95,7 +95,7 @@ export const listAllCreditLog = async (
 		{
 			method: 'GET',
 			headers: {
-				Authorization: `Bearer ${token}`
+				...(token && { Authorization: `Bearer ${token}` })
 			}
 		}
 	)
@@ -122,7 +122,7 @@ export const getCreditStats = async (token: string, data: object) => {
 	const res = await fetch(`${WEBUI_API_BASE_URL}/credit/statistics`, {
 		method: 'POST',
 		headers: {
-			Authorization: `Bearer ${token}`,
+			...(token && { Authorization: `Bearer ${token}` }),
 			Accept: 'application/json',
 			'Content-Type': 'application/json'
 		},
@@ -151,7 +151,7 @@ export const deleteCreditLogs = async (token: string, timestamp: number) => {
 	const res = await fetch(`${WEBUI_API_BASE_URL}/credit/logs`, {
 		method: 'DELETE',
 		headers: {
-			Authorization: `Bearer ${token}`,
+			...(token && { Authorization: `Bearer ${token}` }),
 			Accept: 'application/json',
 			'Content-Type': 'application/json'
 		},

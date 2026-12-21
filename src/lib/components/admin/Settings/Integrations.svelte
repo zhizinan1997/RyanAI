@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { toast } from 'svelte-sonner';
 	import { createEventDispatcher, onDestroy, onMount, getContext, tick } from 'svelte';
 	import { v4 as uuidv4 } from 'uuid';
@@ -126,7 +127,7 @@
 		);
 		const detected = wantsKey
 			? null
-			: await getConnectorAuth(localStorage.token, connector.url).catch(() => null);
+			: await getConnectorAuth(getAccessToken(), connector.url).catch(() => null);
 		catalogConnector = {
 			type: connector.type,
 			url: connector.url,
@@ -318,7 +319,7 @@
 		if (botConnectionsLoading) return;
 		botConnectionsLoading = true;
 		try {
-			botConnections = await getBotGatewayConnections(localStorage.token);
+			botConnections = await getBotGatewayConnections(getAccessToken());
 			botLoadError = false;
 		} catch (error) {
 			botConnections = [];
@@ -333,7 +334,7 @@
 		if (adminBindingsLoading) return;
 		adminBindingsLoading = true;
 		try {
-			adminBindings = await getAdminBotGatewayBindings(localStorage.token);
+			adminBindings = await getAdminBotGatewayBindings(getAccessToken());
 			adminBindingsLoadError = false;
 		} catch (error) {
 			adminBindings ??= [];
@@ -350,7 +351,7 @@
 
 	const loadUserBotPolicy = async () => {
 		try {
-			userBotSettings = await getBotGatewayAdminSettings(localStorage.token);
+			userBotSettings = await getBotGatewayAdminSettings(getAccessToken());
 		} catch (error) {
 			if (botLoadError) return;
 			toast.error(error instanceof Error ? error.message : $i18n.t('Failed to load bot policy.'));
@@ -361,7 +362,7 @@
 		if (operationsLoading) return;
 		operationsLoading = true;
 		try {
-			operations = await getBotGatewayOperationsOverview(localStorage.token);
+			operations = await getBotGatewayOperationsOverview(getAccessToken());
 		} catch (error) {
 			if (notify)
 				toast.error(
@@ -376,7 +377,7 @@
 		if (operationsBusy) return;
 		operationsBusy = true;
 		try {
-			await setBotGatewayNodeDraining(localStorage.token, nodeId, draining);
+			await setBotGatewayNodeDraining(getAccessToken(), nodeId, draining);
 			await loadOperations();
 			toast.success(
 				draining ? $i18n.t('Gateway node is draining.') : $i18n.t('Gateway node resumed.')
@@ -395,7 +396,7 @@
 		if (!connection || operationsBusy) return;
 		operationsBusy = true;
 		try {
-			await resetBotGatewayCircuit(localStorage.token, connection.id);
+			await resetBotGatewayCircuit(getAccessToken(), connection.id);
 			await loadOperations();
 			toast.success($i18n.t('Shard circuit reset.'));
 		} catch (error) {
@@ -411,7 +412,7 @@
 		if (operationsBusy) return;
 		operationsBusy = true;
 		try {
-			rebalancePreview = await previewBotGatewayRebalance(localStorage.token);
+			rebalancePreview = await previewBotGatewayRebalance(getAccessToken());
 			showRebalanceConfirm =
 				rebalancePreview.mode === 'auto' && rebalancePreview.plan.moves.length > 0;
 			if (rebalancePreview.mode !== 'auto') {
@@ -430,7 +431,7 @@
 		if (!rebalancePreview || operationsBusy) return;
 		operationsBusy = true;
 		try {
-			await applyBotGatewayRebalance(localStorage.token, rebalancePreview.plan.moves.slice(0, 1));
+			await applyBotGatewayRebalance(getAccessToken(), rebalancePreview.plan.moves.slice(0, 1));
 			rebalancePreview = null;
 			await Promise.all([loadOperations(), loadBotConnections()]);
 			toast.success($i18n.t('Rebalance applied.'));
@@ -445,7 +446,7 @@
 		if (!userBotSettings || botPolicyBusy) return;
 		botPolicyBusy = true;
 		try {
-			userBotSettings = await updateBotGatewayAdminSettings(localStorage.token, patch);
+			userBotSettings = await updateBotGatewayAdminSettings(getAccessToken(), patch);
 			toast.success($i18n.t('Bot policy saved.'));
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : $i18n.t('Failed to save bot policy.'));
@@ -459,7 +460,7 @@
 		if (botBusy[key]) return;
 		setBusy(key, true);
 		try {
-			await updateBotGatewayConnection(localStorage.token, connection.id, { enabled });
+			await updateBotGatewayConnection(getAccessToken(), connection.id, { enabled });
 			await loadBotConnections();
 			toast.success(enabled ? $i18n.t('Bot enabled.') : $i18n.t('Bot disabled.'));
 		} catch (error) {
@@ -487,7 +488,7 @@
 
 		setBusy('qq:credentials', true);
 		try {
-			await setQQBotCredentials(localStorage.token, connectionId, {
+			await setQQBotCredentials(getAccessToken(), connectionId, {
 				app_id: qqAppId.trim(),
 				app_secret: qqAppSecret
 			});
@@ -527,7 +528,7 @@
 		const connectionId = loginConnectionId;
 		loginPollInFlight = true;
 		try {
-			const session = await getBotGatewayLoginState(localStorage.token, connectionId);
+			const session = await getBotGatewayLoginState(getAccessToken(), connectionId);
 			if (generation !== loginGeneration || !showLoginModal) return;
 			loginSession = session;
 			if (loginSucceeded(session.state)) {
@@ -557,7 +558,7 @@
 		// the initial login request returns to the browser.
 		loginPoll = setInterval(pollLoginState, 1000);
 		try {
-			const session = await beginBotGatewayLogin(localStorage.token, connection.id);
+			const session = await beginBotGatewayLogin(getAccessToken(), connection.id);
 			if (generation !== loginGeneration || !showLoginModal) return;
 			loginSession = session;
 			if (loginSucceeded(session.state)) {
@@ -588,7 +589,7 @@
 		const key = `reconnect:${connection.channel}`;
 		setBusy(key, true);
 		try {
-			await reconnectBotGateway(localStorage.token, connection.id);
+			await reconnectBotGateway(getAccessToken(), connection.id);
 			await loadBotConnections();
 			toast.success($i18n.t('Reconnect requested.'));
 		} catch (error) {
@@ -608,7 +609,7 @@
 		const connection = logoutConnection;
 		setBusy(`logout:${connection.channel}`, true);
 		try {
-			await logoutBotGateway(localStorage.token, connection.id);
+			await logoutBotGateway(getAccessToken(), connection.id);
 			await loadBotConnections();
 			toast.success($i18n.t('Bot logged out.'));
 		} catch (error) {
@@ -622,7 +623,7 @@
 	const loadGroups = async (connection: BotGatewayConnection) => {
 		groupsLoading = true;
 		try {
-			botGroups = await getBotGatewayGroups(localStorage.token, connection.id);
+			botGroups = await getBotGatewayGroups(getAccessToken(), connection.id);
 		} catch (error) {
 			botGroups = [];
 			toast.error(error instanceof Error ? error.message : $i18n.t('Failed to load groups.'));
@@ -643,7 +644,7 @@
 		if (!groupsConnection) return;
 		groupsLoading = true;
 		try {
-			botGroups = await discoverBotGatewayGroups(localStorage.token, groupsConnection.id);
+			botGroups = await discoverBotGatewayGroups(getAccessToken(), groupsConnection.id);
 			toast.success($i18n.t('Group discovery refreshed.'));
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : $i18n.t('Failed to discover groups.'));
@@ -657,12 +658,9 @@
 		const key = `group:${group.id}`;
 		setBusy(key, true);
 		try {
-			const updated = await updateBotGatewayGroup(
-				localStorage.token,
-				groupsConnection.id,
-				group.id,
-				{ allowed }
-			);
+			const updated = await updateBotGatewayGroup(getAccessToken(), groupsConnection.id, group.id, {
+				allowed
+			});
 			botGroups = (botGroups ?? []).map((item) => (item.id === group.id ? updated : item));
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : $i18n.t('Failed to update group.'));
@@ -683,10 +681,10 @@
 		setBusy(key, true);
 		try {
 			if (action === 'block') {
-				await blockAdminBotGatewayBinding(localStorage.token, binding.id);
+				await blockAdminBotGatewayBinding(getAccessToken(), binding.id);
 				toast.success($i18n.t('Messaging identity blocked.'));
 			} else {
-				await unblockAdminBotGatewayBinding(localStorage.token, binding.id);
+				await unblockAdminBotGatewayBinding(getAccessToken(), binding.id);
 				toast.success($i18n.t('Messaging identity unblocked. The user must bind it again.'));
 			}
 			await loadAdminBindings();
@@ -705,7 +703,7 @@
 	};
 
 	const updateHandler = async () => {
-		const res = await setToolServerConnections(localStorage.token, {
+		const res = await setToolServerConnections(getAccessToken(), {
 			TOOL_SERVER_CONNECTIONS: servers
 		}).catch(() => {
 			toast.error($i18n.t('Failed to save connections'));
@@ -714,12 +712,12 @@
 
 		if (res) {
 			toast.success($i18n.t('Connections saved successfully'));
-			tools.set(await getTools(localStorage.token));
+			tools.set(await getTools(getAccessToken()));
 		}
 	};
 
 	const saveMachines = async () => {
-		const res = await setMachineConnections(localStorage.token, {
+		const res = await setMachineConnections(getAccessToken(), {
 			MACHINE_CONNECTIONS: machineConnections
 		}).catch((err) => {
 			toast.error($i18n.t('Failed to save machines'));
@@ -731,12 +729,12 @@
 			await config.set(await getBackendConfig());
 
 			// Refresh the machines store so changes are reflected immediately
-			const systemMachines = await getMachines(localStorage.token);
+			const systemMachines = await getMachines(getAccessToken());
 			const systemEntries = systemMachines.map((t) => ({
 				...t,
 				url: `${WEBUI_API_BASE_URL}/machines/${t.id}`,
 				name: t.name,
-				key: localStorage.token,
+				key: getAccessToken(),
 				config: t.config ?? {}
 			}));
 			machines.set(systemEntries as any);
@@ -747,7 +745,7 @@
 		if (/^(ssh|local):\/\//.test(String(server.url ?? ''))) {
 			// Installed over SSH or on this computer: the backend already saved the machine.
 			// Reload the list, then apply the rest of the form (name, access, options) to it.
-			const res = await getMachineConnections(localStorage.token).catch(() => null);
+			const res = await getMachineConnections(getAccessToken()).catch(() => null);
 			machineConnections = (res?.MACHINE_CONNECTIONS ?? machineConnections) as MachineConnection[];
 			machineConnections = (machineConnections ?? []).map((c) =>
 				c.id === server.id
@@ -795,8 +793,8 @@
 		}, 5_000);
 
 		const [serverRes, machineRes] = await Promise.all([
-			getToolServerConnections(localStorage.token).catch(() => null),
-			getMachineConnections(localStorage.token).catch(() => null)
+			getToolServerConnections(getAccessToken()).catch(() => null),
+			getMachineConnections(getAccessToken()).catch(() => null)
 		]);
 
 		// A list that failed to load stays null, so saving can't overwrite what is stored.
@@ -820,7 +818,7 @@
 	// An SSH install or upgrade finished (here or in another tab): show the machine's new state.
 	const machinesChanged = async (event: { data?: { type?: string } }) => {
 		if (event?.data?.type !== 'machines:changed') return;
-		const res = await getMachineConnections(localStorage.token).catch(() => null);
+		const res = await getMachineConnections(getAccessToken()).catch(() => null);
 		if (res?.MACHINE_CONNECTIONS) {
 			machineConnections = res.MACHINE_CONNECTIONS as MachineConnection[];
 		}
@@ -845,7 +843,7 @@
 	bind:show={showConnectorCatalogModal}
 	title={$i18n.t('settings.admin.integrations.searchConnectors.label')}
 	emptyText={$i18n.t('No connectors found')}
-	load={async () => (await getConnectorsCatalog(localStorage.token)).connectors}
+	load={async () => (await getConnectorsCatalog(getAccessToken())).connectors}
 	subtitle={(connector) => connector.description}
 	tooltip={(connector) => connector.url}
 	onSelect={selectConnector}

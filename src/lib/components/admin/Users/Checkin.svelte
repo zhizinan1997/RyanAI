@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onMount } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
@@ -47,7 +48,7 @@
 	$: totalWeight = tiers.reduce((sum, tier) => sum + (Number(tier.weight) || 0), 0);
 
 	const loadConfig = async () => {
-		const result = await getCheckinAdminConfig(localStorage.token).catch((error) => {
+		const result = await getCheckinAdminConfig(getAccessToken()).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
@@ -74,7 +75,7 @@
 	};
 
 	const loadRecords = async () => {
-		const result = await getCheckinRecords(localStorage.token, page, keyword).catch(() => null);
+		const result = await getCheckinRecords(getAccessToken(), page, keyword).catch(() => null);
 		if (result) {
 			records = result.items || [];
 			total = result.total || 0;
@@ -99,7 +100,7 @@
 		}
 
 		saving = true;
-		const result = await setCheckinAdminConfig(localStorage.token, {
+		const result = await setCheckinAdminConfig(getAccessToken(), {
 			ENABLE_DAILY_CHECKIN: config.ENABLE_DAILY_CHECKIN,
 			DAILY_CHECKIN_REWARD_CONFIG: JSON.stringify(clean),
 			CHECKIN_TIMEZONE: config.CHECKIN_TIMEZONE,

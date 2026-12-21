@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { canUseNotificationTargets } from '$lib/utils/settings-access';
 	import { CONTROL_LABELS } from '$lib/utils/ui-visibility';
 	import english from '$lib/i18n/locales/en-US/translation.json';
@@ -76,7 +77,7 @@
 	};
 
 	const loadPersonalUiSettings = async () => {
-		const userSettings = await getUserSettings(localStorage.token, true).catch((error) => {
+		const userSettings = await getUserSettings(getAccessToken(), true).catch((error) => {
 			console.error(error);
 			return null;
 		});
@@ -744,7 +745,7 @@
 	};
 
 	const saveSettings = async (updated: Record<string, any>) => {
-		const saved = await updateUserSettings(localStorage.token, {
+		const saved = await updateUserSettings(getAccessToken(), {
 			ui: updated
 		}).catch((error) => {
 			toast.error(`${error}`);

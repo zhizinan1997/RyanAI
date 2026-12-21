@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, type Snippet } from 'svelte';
 	import { WEBUI_NAME, user } from '$lib/stores';
 	import { WEBUI_API_BASE_URL, WEBUI_VERSION } from '$lib/constants';
@@ -268,7 +269,7 @@
 										on:click={() => {
 											showMenu = false;
 											if (choice.value !== current.value) {
-												setActivityView(localStorage.token, { [menu.key]: choice.value });
+												setActivityView(getAccessToken(), { [menu.key]: choice.value });
 											}
 										}}
 									>
@@ -360,7 +361,10 @@
 						{/if}
 					</span>
 					{#if fresh}
-						<span class="size-1.5 shrink-0 rounded-full bg-sky-500" aria-label={$i18n.t('New')}
+						<span
+							class="size-1.5 shrink-0 rounded-full bg-sky-500"
+							role="img"
+							aria-label={$i18n.t('New')}
 						></span>
 					{/if}
 					<span class="shrink-0 text-xs tabular-nums text-base-400 dark:text-base-600">

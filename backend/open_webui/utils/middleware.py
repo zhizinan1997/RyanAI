@@ -2022,7 +2022,9 @@ async def chat_completion_files_handler(
                 except Exception as e:
                     queries_response = {'queries': [queries_response]}
 
-                queries = queries_response.get('queries', [])
+                queries = [
+                    query for query in queries_response.get('queries', []) if isinstance(query, str) and query.strip()
+                ]
             except Exception:
                 pass
 
@@ -2636,10 +2638,6 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 or metadata.get('params', {}).get('function_calling') == 'legacy'
             ):
                 form_data['messages'], context_summary, _ = await compact_history(form_data.get('messages', []), None)
-                if context_summary:
-                    form_data['messages'] = add_or_update_system_message(
-                        f'[CONVERSATION SUMMARY]\n{context_summary}', form_data['messages'], append=True
-                    )
             else:
                 compaction_messages = form_data.get('messages', [])
                 form_data['messages'], context_summary = await apply_summary_checkpoint(compaction_messages)
@@ -2671,14 +2669,20 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     form_data['messages'] = sanitize_tool_pairs(form_data['messages'])
     history_messages = [message for message in form_data['messages'] if message.get('role') != 'system']
 
+    # Channel prompts quote other members' messages, so they never get this user's variables.
     system_message = get_system_message(form_data.get('messages', []))
-    if system_message:  # Chat Controls/User Settings
+    if system_message and not chat_id.startswith('channel:'):  # Chat Controls/User Settings
         try:
             form_data = await apply_system_prompt_to_body(
                 system_message.get('content'), form_data, metadata, user, replace=True
             )  # Required to handle system prompt variables
         except Exception:
             pass
+
+    if context_summary and compaction_messages is None:
+        form_data['messages'] = add_or_update_system_message(
+            f'[CONVERSATION SUMMARY]\n{context_summary}', form_data['messages'], append=True
+        )
 
     form_data = await convert_url_images_to_base64(form_data, user=user)
 
@@ -2955,7 +2959,9 @@ async def process_chat_payload(request, form_data, user, metadata, model):
         machine_skill_ids = [sid for sid in skill_ids if is_machine_ref(sid)]
 
         if use_builtin_tools and model_builtin_tools.get('skills', True):
-            accessible_skills = {s.id: s for s in await SkillsModel.get_skills(user_id=user.id)}
+            accessible_skills = {
+                skill.id: skill for skill in await SkillsModel.get_skills(user_id=user.id, defer_content=True)
+            }
             db_skill_ids = sorted(accessible_skills)
         else:
             accessible_skills = {s.id: s for s in await SkillsModel.get_skills(user_id=user.id, ids=db_skill_ids)}
@@ -3421,6 +3427,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
             process_messages_with_output([assistant_message], reasoning_format=get_reasoning_format(model))
         )
         await convert_url_images_to_base64(form_data, user=user)
+        if any(item.get('execution_error') for item in assistant_message.get('output') or []):
+            form_data = final_answer_payload(form_data)
 
     if ENABLE_FUNCTIONS:
         try:
@@ -3646,6 +3654,9 @@ async def execute_tool_call(form_data, metadata, event_caller, tool_call, histor
         else f'Error: Tool "{name}" not found.'
     )
     if history is not None:
+        if history and history[-1].get('execution_error'):
+            error = history[-1]['execution_error']
+            tool_call['execution_error'] = error
         error = error or tool_repetition_error(tool_call, history)
         history.append(tool_call)
     tool_call['status'] = 'failed' if error else 'in_progress'
@@ -3713,6 +3724,12 @@ async def execute_tool_call(form_data, metadata, event_caller, tool_call, histor
             tool_call['duration'] = time.perf_counter() - started
     except Exception as e:
         result = {'error': str(e)}
+    # Check the local transport error before the response headers are stripped.
+    if tool_type in ('terminal', 'external') and isinstance(result, tuple) and len(result) == 2:
+        body, headers = result
+        if headers is None and isinstance(body, dict) and body.get('code') == 'tether_unavailable':
+            tool_call['execution_error'] = f'Error: {body["error"]}'
+            result = body
     tool_call['status'] = 'failed' if _is_tool_result_error(result) else 'completed'
     return params, result, tool, tool_type
 
@@ -4910,6 +4927,17 @@ async def streaming_chat_response_handler(response, ctx):
                     for start_tag, end_tag in tags:
                         match = re.compile(_start_tag_pattern(start_tag)).search(item_text, search_start)
                         if match:
+                            before_tag = item_text[: match.start()]
+                            # A tag quoted in a code block or inline code is part of the answer
+                            fence = None
+                            for marker, info in re.findall(r'^[ \t>]*(`{3,}|~{3,})(.*)$', before_tag, re.MULTILINE):
+                                if not fence and (marker[0] == '~' or '`' not in info):
+                                    fence = marker
+                                elif fence and marker[0] == fence[0] and len(marker) >= len(fence) and not info.strip():
+                                    fence = None
+                            if fence or before_tag.rsplit('\n', 1)[-1].count('`') % 2:
+                                continue
+
                             clear_scanned_length(item)
                             try:
                                 attr_content = match.group(1) if match.group(1) else ''
@@ -4918,7 +4946,6 @@ async def streaming_chat_response_handler(response, ctx):
 
                             attributes = extract_attributes(attr_content)
 
-                            before_tag = item_text[: match.start()]
                             after_tag = item_text[match.end() :]
 
                             # Keep only text before the tag in the message
@@ -5022,13 +5049,13 @@ async def streaming_chat_response_handler(response, ctx):
 
                         # Strip start and end tags from content
                         start_tag_pattern = _start_tag_pattern(start_tag)
-                        block_content = re.sub(start_tag_pattern, '', block_content)
 
                         end_tag_pattern = rf'{re.escape(end_tag)}'
                         end_tag_regex = re.compile(end_tag_pattern, re.DOTALL)
                         split_content = end_tag_regex.split(block_content, maxsplit=1)
 
-                        block_content = split_content[0].strip() if split_content else ''
+                        # Only the block's own text loses start tags; the reply after it keeps any it quotes
+                        block_content = re.sub(start_tag_pattern, '', split_content[0]).strip() if split_content else ''
                         leftover_content = split_content[1].lstrip() if len(split_content) > 1 else ''
 
                         if block_content:
@@ -6594,6 +6621,7 @@ async def streaming_chat_response_handler(response, ctx):
                                 )
                             except ToolApprovalRequired:
                                 break
+                        stop_reason = stop_reason or tool_call.get('execution_error')
                         tool_function_params, tool_result, tool, tool_type = tool_results[tool_call['call_id']]
                         if tool_result is None:
                             results.append(

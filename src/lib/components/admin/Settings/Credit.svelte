@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { onMount, getContext } from 'svelte';
 	import { getUsageConfig, setUsageConfig } from '$lib/apis/configs';
 
@@ -11,11 +12,11 @@
 	let config = null;
 
 	const submitHandler = async () => {
-		await setUsageConfig(localStorage.token, config);
+		await setUsageConfig(getAccessToken(), config);
 	};
 
 	onMount(async () => {
-		const res = await getUsageConfig(localStorage.token);
+		const res = await getUsageConfig(getAccessToken());
 
 		if (res) {
 			config = res;

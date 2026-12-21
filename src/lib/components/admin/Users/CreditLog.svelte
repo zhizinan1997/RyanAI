@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import Pagination from '$lib/components/common/Pagination.svelte';
 	import { getContext, onMount } from 'svelte';
 	import { listAllCreditLog } from '$lib/apis/credit';
@@ -23,7 +24,7 @@
 
 	let logs = [];
 	const doQuery = async () => {
-		const data = await listAllCreditLog(localStorage.token, page, limit, query).catch((error) => {
+		const data = await listAllCreditLog(getAccessToken(), page, limit, query).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});

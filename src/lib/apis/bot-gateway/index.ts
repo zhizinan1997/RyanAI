@@ -201,7 +201,7 @@ const request = async <T>(
 ): Promise<T> => {
 	const headers = new Headers(options.headers);
 	headers.set('Accept', 'application/json');
-	headers.set('authorization', `Bearer ${token}`);
+	if (token) headers.set('authorization', `Bearer ${token}`);
 
 	let body: BodyInit | undefined;
 	if (options.body !== undefined) {

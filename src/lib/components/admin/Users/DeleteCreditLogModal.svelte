@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { toast } from 'svelte-sonner';
 	import { createEventDispatcher, getContext } from 'svelte';
 
@@ -28,7 +29,7 @@
 
 		loading = true;
 		try {
-			const res = await deleteCreditLogs(localStorage.token, timestamp);
+			const res = await deleteCreditLogs(getAccessToken(), timestamp);
 			if (!res) {
 				toast.error($i18n.t('Error'));
 				return;
