@@ -115,8 +115,8 @@ class EmailVerificationTable:
                     return None
 
                 if verification.expires_at < now:
-                    await session.delete(verification)
-                    await session.commit()
+                    # Keep the row: it shows a code was sent, so the account may still ask for a new one.
+                    # create_verification clears expired rows when the next code is issued.
                     return None
 
                 email = verification.email

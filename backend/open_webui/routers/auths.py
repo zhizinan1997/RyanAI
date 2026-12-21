@@ -11,7 +11,7 @@ from pathlib import Path
 from ssl import CERT_NONE, CERT_REQUIRED, PROTOCOL_TLS
 
 import jwt
-from aiohttp import ClientSession, encode_basic_auth
+from aiohttp import ClientSession, ClientTimeout, encode_basic_auth
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, JSONResponse, Response
 from ldap3 import NONE, Connection, Server, Tls
@@ -82,9 +82,12 @@ from open_webui.utils.auth import (
     get_human_user,
     get_password_hash,
     get_verified_user,
+    has_unconsumed_email_verification,
     require_recent_auth,
     revoke_session,
+    send_verify_email,
     validate_password,
+    verify_email_by_code,
     verify_password,
 )
 from open_webui.utils.groups import apply_default_group_assignment
@@ -123,6 +126,11 @@ token_exchange_rate_limiter = (
     if OAUTH_TOKEN_EXCHANGE_RATE_LIMIT is not None
     else None
 )
+# Per-account throttles for the e-mailed sign-up code (RyanAI).
+signup_verify_rate_limiter = RateLimiter(limit=10, window=10 * 60)
+signup_verify_resend_rate_limiter = RateLimiter(limit=3, window=10 * 60)
+
+CF_TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
 
 
 SPLASH_NOTICE_MEDIA_DIR = UPLOAD_DIR / 'splash_notice'
@@ -272,6 +280,38 @@ async def get_admin_config_values() -> dict:
     values = await get_config_values(ADMIN_CONFIG_KEYS)
     values['SPLASH_NOTICE_MEDIA_URL'] = get_splash_notice_media_url(await Config.get('ui.splash_notice_media'))
     return values
+
+
+async def verify_cf_turnstile(request: Request, token: str | None) -> None:
+    """Reject the request unless Cloudflare confirms the Turnstile token, when Turnstile is enabled."""
+    turnstile_config = await Config.get_many('auth.cf_turnstile.enabled', 'auth.cf_turnstile.secret_key')
+    if not turnstile_config.get('auth.cf_turnstile.enabled'):
+        return
+
+    secret_key = (turnstile_config.get('auth.cf_turnstile.secret_key') or '').strip()
+    if not secret_key:
+        # Fail closed: an enabled check that cannot run must not let requests through.
+        log.error('Cloudflare Turnstile is enabled but no secret key is configured.')
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Cloudflare Turnstile verification failed.')
+    if not token:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Please complete the Cloudflare verification.')
+
+    payload = {'secret': secret_key, 'response': token}
+    if request.client and request.client.host:
+        payload['remoteip'] = request.client.host
+
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=10), trust_env=True) as session:
+            async with session.post(CF_TURNSTILE_VERIFY_URL, data=payload, ssl=AIOHTTP_CLIENT_SESSION_SSL) as response:
+                result = await response.json(content_type=None)
+    except Exception as e:
+        log.warning(f'Cloudflare Turnstile verification request failed: {e}')
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Cloudflare Turnstile verification failed.')
+
+    if not isinstance(result, dict) or result.get('success') is not True:
+        error_codes = result.get('error-codes') if isinstance(result, dict) else None
+        log.warning(f'Cloudflare Turnstile verification rejected: {error_codes}')
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Cloudflare Turnstile verification failed.')
 
 
 def config_updates(data: dict, key_map: dict[str, str]) -> dict:
@@ -973,6 +1013,8 @@ async def signin(
                 detail=ERROR_MESSAGES.RATE_LIMIT_EXCEEDED,
             )
 
+        await verify_cf_turnstile(request, form_data.cf_turnstile_token)
+
         if (await get_mfa_config()).ENABLE_MFA:
             existing = await Users.get_user_by_email(form_data.email.lower(), db=db)
             if existing:
@@ -1003,6 +1045,7 @@ async def signup_handler(
     *,
     db: AsyncSession,
     source: str = 'api',
+    verify_email: bool = False,
 ) -> UserModel:
     """
     Core user-creation logic shared by the signup endpoint and
@@ -1015,13 +1058,17 @@ async def signup_handler(
     # If has_users() is checked before insert, concurrent requests during
     # first-user registration can all see an empty table and each get admin.
     hashed = await get_password_hash(password)
+    # RyanAI: with sign-up verification on, a new account stays pending until its e-mailed code is entered.
+    should_verify_email = (
+        verify_email and await Users.has_users(db=db) and bool(await Config.get('ui.signup_verify.enabled', False))
+    )
 
     user = await Auths.insert_new_auth(
         email=email.lower(),
         password=hashed,
         name=name,
         profile_image_url=profile_image_url,
-        role=await Config.get('ui.default_user_role'),
+        role='pending' if should_verify_email else await Config.get('ui.default_user_role'),
         db=db,
     )
     if not user:
@@ -1033,6 +1080,12 @@ async def signup_handler(
         await Users.update_user_role_by_id(user.id, 'admin', db=db)
         user = await Users.get_user_by_id(user.id, db=db)
         await Config.upsert({'ui.enable_signup': False})
+    elif should_verify_email:
+        try:
+            await send_verify_email(email=user.email, db=db)
+        except Exception as e:
+            # The account exists either way; the pending screen offers to resend the code.
+            log.error(f'Failed to send the sign-up verification e-mail to {user.email}: {e}')
 
     await apply_default_group_assignment(
         await Config.get('ui.default_group_id'),
@@ -1072,8 +1125,21 @@ async def signup(
         if has_users:
             raise HTTPException(status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED)
 
+    await verify_cf_turnstile(request, form_data.cf_turnstile_token)
+
     if not validate_email_format(form_data.email.lower()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.INVALID_EMAIL_FORMAT)
+
+    email_domain_whitelist = [
+        domain.strip().lower()
+        for domain in str(await Config.get('ui.signup.email_domain_whitelist', '') or '').split(',')
+        if domain.strip()
+    ]
+    if email_domain_whitelist and form_data.email.rsplit('@', 1)[-1].lower() not in email_domain_whitelist:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail=f'Only emails from {", ".join(email_domain_whitelist)} are allowed',
+        )
 
     if await Users.get_user_by_email(form_data.email.lower(), db=db):
         raise HTTPException(400, detail=ERROR_MESSAGES.EMAIL_TAKEN)
@@ -1091,6 +1157,7 @@ async def signup(
             form_data.name,
             form_data.profile_image_url,
             db=db,
+            verify_email=True,
         )
         await publish_event(
             request,
@@ -1106,6 +1173,68 @@ async def signup(
     except Exception as err:
         log.error(f'Signup error: {str(err)}')
         raise HTTPException(500, detail='An internal error occurred during signup.')
+
+
+class SignupVerifyForm(BaseModel):
+    # Accepted for older clients; the code is always checked against the signed-in account's e-mail.
+    email: str = ''
+    code: str
+
+
+@router.post('/signup_verify')
+async def signup_verify(
+    request: Request,
+    form_data: SignupVerifyForm,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    """Activate the signed-in pending account with the code e-mailed at sign-up; its session stays as it is."""
+    if user.role != 'pending':
+        return {'status': True, 'role': user.role}
+
+    code = form_data.code.strip()
+    if not re.fullmatch(r'\d{6}', code):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Please enter a valid 6-digit verification code.')
+    if await signup_verify_rate_limiter.is_limited(request.app.state.redis, f'signup_verify:{user.id}'):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail=ERROR_MESSAGES.RATE_LIMIT_EXCEEDED)
+    if not await verify_email_by_code(code=code, email=user.email, db=db):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail='Invalid or expired verification code.')
+
+    role = await Config.get('ui.default_user_role', 'user') or 'user'
+    if role == 'pending':
+        role = 'user'
+    updated_user = await Users.update_user_role_by_id(user.id, role, db=db)
+    if updated_user:
+        await publish_event(
+            request,
+            EVENTS.USER_ROLE_UPDATED,
+            actor=updated_user,
+            subject_id=updated_user.id,
+            source='email_verify',
+            data={'role': updated_user.role},
+        )
+    return {'status': True, 'role': role}
+
+
+@router.post('/signup_verify/resend')
+async def resend_signup_verification(
+    request: Request,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_session),
+):
+    if user.role != 'pending':
+        return {'status': True}
+    # Only accounts that were sent a code at sign-up may ask again, not those awaiting admin approval.
+    if not await has_unconsumed_email_verification(user.email, db=db):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACCESS_PROHIBITED)
+    if await signup_verify_resend_rate_limiter.is_limited(request.app.state.redis, f'signup_verify_resend:{user.id}'):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail=ERROR_MESSAGES.RATE_LIMIT_EXCEEDED)
+    try:
+        await send_verify_email(email=user.email, db=db)
+    except Exception as e:
+        log.error(f'Failed to resend the sign-up verification e-mail to {user.email}: {e}')
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail='Unable to send a new verification code.')
+    return {'status': True}
 
 
 @router.post('/signout')

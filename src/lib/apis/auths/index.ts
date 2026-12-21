@@ -428,13 +428,14 @@ export const userSignUp = async (
 	return res;
 };
 
-export const verifySignupEmail = async (email: string, code: string) => {
+export const verifySignupEmail = async (token: string, email: string, code: string) => {
 	let error = null;
 
 	const res = await fetch(`${WEBUI_API_BASE_URL}/auths/signup_verify`, {
 		method: 'POST',
 		headers: {
-			'Content-Type': 'application/json'
+			'Content-Type': 'application/json',
+			...(token && { Authorization: `Bearer ${token}` })
 		},
 		credentials: 'include',
 		body: JSON.stringify({ email, code })

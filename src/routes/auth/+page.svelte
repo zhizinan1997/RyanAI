@@ -111,14 +111,23 @@
 		}
 	};
 
+	// Server messages spelled out so i18n:parse keeps their translations; others are tried as keys.
+	const authErrorMessage = (error: unknown) => {
+		const message = `${error}`;
+		if (message === 'Cloudflare Turnstile verification failed.')
+			return $i18n.t('Cloudflare Turnstile verification failed.');
+		if (message === 'API rate limit exceeded') return $i18n.t('API rate limit exceeded');
+		return $i18n.t(message);
+	};
+
 	const signInHandler = async () => {
 		if (cfTurnstileRequired && !cfTurnstileToken) {
 			toast.error($i18n.t('Please complete the Cloudflare verification.'));
 			return;
 		}
 		const sessionUser = await userSignIn(email, password, cfTurnstileToken).catch((error) => {
-			toast.error(`${error}`);
-			signInError = `${error}`;
+			toast.error(authErrorMessage(error));
+			signInError = authErrorMessage(error);
 			resetCfTurnstile();
 			return null;
 		});
@@ -145,7 +154,7 @@
 			generateInitialsImage(name),
 			cfTurnstileToken
 		).catch((error) => {
-			toast.error(`${error}`);
+			toast.error(authErrorMessage(error));
 			resetCfTurnstile();
 			return null;
 		});

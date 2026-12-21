@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getAccessToken, setBrowserSession } from '$lib/stores/session';
+	import { getAccessToken } from '$lib/stores/session';
 	import DOMPurify from 'dompurify';
 	import { marked } from 'marked';
 
@@ -49,11 +49,9 @@
 
 		verifying = true;
 		try {
-			const sessionUser = await verifySignupEmail($user.email, code);
-			// The server sets the browser session cookie; no token comes back to store.
-			if (sessionUser) {
-				if (sessionUser.expires_at) setBrowserSession(sessionUser.expires_at);
-				await user.set(sessionUser);
+			// The account is activated in place; reloading picks up its new role with the current session.
+			const res = await verifySignupEmail(getAccessToken(), $user.email, code);
+			if (res?.status) {
 				toast.success($i18n.t('Your account has been activated.'));
 				location.href = '/';
 			}

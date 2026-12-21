@@ -457,7 +457,9 @@ async def send_verify_email(email: str, db: AsyncSession | None = None):
     if not verification:
         raise HTTPException(status_code=500, detail='Failed to create email verification code.')
 
-    send_email(
+    # smtplib blocks; keep the event loop free while the mail server answers.
+    await asyncio.to_thread(
+        send_email,
         receiver=email,
         subject=f'{WEBUI_NAME} 邮箱验证码',
         body=VERIFY_EMAIL_TEMPLATE % {'code': code, 'webui_name': WEBUI_NAME},
